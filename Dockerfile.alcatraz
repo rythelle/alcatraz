@@ -18,7 +18,24 @@ COPY platform/sandbox-helper/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/alcatraz-helper .
 
 # --------------------------------------------------------------------------
-# Stage 2 — the sandbox image itself.
+# Stage 2 — fetch ble.sh, the line editor that gives bash fish-style inline
+# suggestions. Upstream ships a prebuilt release, so nothing is compiled here;
+# the stage exists only so the sandbox image never gains xz-utils just to
+# unpack it. Pinned on purpose: this reads every keystroke in every interactive
+# shell, so it is not something to let float on "latest".
+# --------------------------------------------------------------------------
+FROM ubuntu:22.04 AS blesh-fetcher
+ARG BLESH_TAG=v0.4.0-devel3
+ARG BLESH_FILE=ble-0.4.0-devel3-2
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl ca-certificates xz-utils \
+    && curl -fsSL -o /tmp/ble.tar.xz \
+        "https://github.com/akinomyoga/ble.sh/releases/download/${BLESH_TAG}/${BLESH_FILE}.tar.xz" \
+    && mkdir -p /out \
+    && tar -xJf /tmp/ble.tar.xz -C /out --strip-components=1
+
+# --------------------------------------------------------------------------
+# Stage 3 — the sandbox image itself.
 # --------------------------------------------------------------------------
 FROM ubuntu:22.04
 
@@ -81,6 +98,18 @@ USER alcatraz_runner
 # often they rebuild. /usr/local/bin is on PATH and root-owned, so the sandbox
 # user cannot tamper with the binary either.
 COPY --from=helper-builder /out/alcatraz-helper /usr/local/bin/alcatraz-helper
+
+# ble.sh, for the same reason and in the same place: under $HOME it would be
+# shadowed by the alcatraz-home volume on every pre-existing install. Only its
+# cache belongs on the volume, and that it writes itself, to ~/.cache/blesh.
+COPY --from=blesh-fetcher /out /usr/local/share/blesh
+
+# ble.sh refuses to run quietly without these: with $USER empty it prints
+# "insane environment" and patches the variable on every shell start, and with
+# $LANG empty it warns about the encoding. Both are genuinely unset in this
+# image — nothing else here depended on them.
+ENV USER=alcatraz_runner
+ENV LANG=C.UTF-8
 
 # ==========================================================================
 # LANGUAGE RUNTIME LAYER — your development environment. Swap it to target
