@@ -539,7 +539,11 @@ func shellRunCmd() *cobra.Command {
 		Use:    "shell-run [command...]",
 		Short:  "Open a shell that runs a command first, then stays interactive",
 		Hidden: true,
-		Args:   cobra.MinimumNArgs(1),
+		// The args are the inner command (e.g. `claude --resume <id>`); they
+		// are re-joined verbatim, so cobra must not try to parse flags like
+		// --resume as its own.
+		DisableFlagParsing: true,
+		Args:               cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runCmd := strings.Join(args, " ")
 			absPath := state.GetWorkspace()
