@@ -3,6 +3,8 @@ package proxy
 import (
 	"strings"
 	"testing"
+
+	"github.com/alcatraz/alcatraz/internal/rules"
 )
 
 const testGHToken = "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
@@ -72,5 +74,19 @@ func TestSanitizeJSON_NestedStructure(t *testing.T) {
 	want := `{"messages":[{"role":"user","content":[{"type":"text","text":"key `
 	if !strings.HasPrefix(r.Output, want) || !strings.HasSuffix(r.Output, `"}]},{"role":"assistant","content":"ok"}],"n":[1,[2,[3]],{}]}`) {
 		t.Fatalf("structure changed: %s", r.Output)
+	}
+}
+
+func TestAllowListMatchesWholeTokensOnly(t *testing.T) {
+	rs, err := rules.Parse([]byte("allow:\n  - aBcDeF\n  - test@example.com\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := SanitizeJSONWithRules(`{"a":"`+testGHToken+`","b":"mail test@example.com ok"}`, rs, false).Output
+	if strings.Contains(out, testGHToken) || strings.Contains(out, "ghp_aBcDeF") {
+		t.Fatalf("allow entry unmasked part of a longer secret: %s", out)
+	}
+	if !strings.Contains(out, "test@example.com") {
+		t.Fatalf("exact allowed value was redacted: %s", out)
 	}
 }

@@ -457,12 +457,18 @@ func sanitizePipeline(text string, rs *rules.RuleSet, v *Vault, dryRun bool) (st
 	// so no later step redacts it, restored in step ⑥.
 	var restore map[string]string
 	if rs != nil {
+		// Whole tokens only, like the mock literals below: a short allowed
+		// value inside a longer secret must not unmask that part of it.
 		for i, lit := range rs.Allow {
 			if lit == "" || !strings.Contains(text, lit) {
 				continue
 			}
 			tok := placeholder("ALLOW", i)
-			text = strings.ReplaceAll(text, lit, tok)
+			out, n := replaceWholeToken(text, lit, tok)
+			if n == 0 {
+				continue
+			}
+			text = out
 			if restore == nil {
 				restore = make(map[string]string)
 			}
