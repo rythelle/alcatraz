@@ -160,3 +160,15 @@ func TestRenderSearchReport_EmptyExplainsItself(t *testing.T) {
 		t.Errorf("empty report should explain the keyless fallback:\n%s", out)
 	}
 }
+
+// A hit from the open web must not carry terminal escapes: the shim cats the
+// report into the operator's real terminal (OSC 52 writes the clipboard).
+func TestCleanTextDropsEscapesFromEntities(t *testing.T) {
+	got := cleanText("Title &#27;]52;c;ZXZpbA==&#7; <b>x</b>&#x1b;[2J")
+	if strings.ContainsAny(got, "\x1b\x07") {
+		t.Fatalf("cleanText kept a control character: %q", got)
+	}
+	if !strings.HasPrefix(got, "Title ") {
+		t.Fatalf("cleanText lost text: %q", got)
+	}
+}

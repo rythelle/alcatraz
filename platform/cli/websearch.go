@@ -255,7 +255,7 @@ func searchBrave(query string) ([]searchHit, error) {
 	}
 	var hits []searchHit
 	for _, r := range parsed.Web.Results {
-		hits = append(hits, searchHit{Title: cleanText(r.Title), URL: r.URL, Snippet: cleanText(r.Description)})
+		hits = append(hits, searchHit{Title: cleanText(r.Title), URL: stripControl(r.URL, false), Snippet: cleanText(r.Description)})
 	}
 	return capHits(hits), nil
 }
@@ -282,7 +282,7 @@ func searchSearxng(query string) ([]searchHit, error) {
 	}
 	var hits []searchHit
 	for _, r := range parsed.Results {
-		hits = append(hits, searchHit{Title: cleanText(r.Title), URL: r.URL, Snippet: cleanText(r.Content)})
+		hits = append(hits, searchHit{Title: cleanText(r.Title), URL: stripControl(r.URL, false), Snippet: cleanText(r.Content)})
 	}
 	return capHits(hits), nil
 }
@@ -315,7 +315,7 @@ func parseDuckDuckGoHTML(doc string) []searchHit {
 		if !strings.HasPrefix(link, "http") {
 			continue
 		}
-		hits = append(hits, searchHit{Title: cleanText(inner), URL: link})
+		hits = append(hits, searchHit{Title: cleanText(inner), URL: stripControl(link, false)})
 	}
 	snippets := snippetRe.FindAllStringSubmatch(doc, -1)
 	for i := range hits {
@@ -352,10 +352,13 @@ func capHits(hits []searchHit) []searchHit {
 }
 
 // cleanText strips tags/entities and collapses whitespace so a hit is one tidy
-// line of text.
+// line of text. Control characters are dropped AFTER unescaping: "&#27;" would
+// otherwise become a raw ESC that reaches the operator's terminal when the
+// shim prints the report.
 func cleanText(s string) string {
 	s = htmlTagRe.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)
+	s = stripControl(s, false)
 	s = whitespceRe.ReplaceAllString(s, " ")
 	return strings.TrimSpace(s)
 }
