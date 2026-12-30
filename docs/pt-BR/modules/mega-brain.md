@@ -86,6 +86,10 @@ persistente *é* o Mega Brain e que deve preferir `mega-brain remember <tipo>`. 
 guarda a memória nativa num banco de dados, não em arquivos, então recebe só a instrução
 (pelo `AGENTS.md`).
 
+**Títulos de sessão.** Quando uma sessão termina (ou o Claude a compacta), o id dela é
+vinculado à tarefa ativa em `Context/sessions.tsv`. A tela Sessions da TUI usa isso para
+dar à sessão o nome da tarefa.
+
 ## Configurações relacionadas no `.env`
 
 | Variável | Padrão | Descrição |

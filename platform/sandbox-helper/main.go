@@ -36,7 +36,7 @@ func main() {
 	if len(os.Args) < 2 {
 		fail(errors.New("usage: alcatraz-helper <command> [args]\n" +
 			"commands: bridge-request, hook-session-start, instructions, json-field,\n" +
-			"          mocks-md, precompact-digest, precompact-trigger,\n" +
+			"          mocks-md, precompact-digest, precompact-trigger, sessions,\n" +
 			"          settings-claude, settings-gemini"))
 	}
 
@@ -52,6 +52,8 @@ func main() {
 		err = cmdJSONField(os.Args[2:])
 	case "mocks-md":
 		err = cmdMocksMD(os.Args[2:])
+	case "sessions":
+		err = cmdSessions(os.Args[2:])
 	case "precompact-digest":
 		err = cmdPrecompactDigest(os.Args[2:])
 	case "precompact-trigger":

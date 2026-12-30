@@ -80,6 +80,10 @@ twice. Each session is also told, once, that its persistent memory *is* Mega Bra
 prefer `mega-brain remember <type>`. Codex keeps its native memory in a database, not in
 files, so it gets the instruction only (through `AGENTS.md`).
 
+**Session titles.** When a session ends (or Claude compacts it), its id is linked to the
+active task in `Context/sessions.tsv`. The TUI Sessions screen uses that to title the
+session with the task's name.
+
 ## Related `.env` settings
 
 | Variable | Default | Description |

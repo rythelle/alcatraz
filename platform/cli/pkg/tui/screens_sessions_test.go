@@ -279,3 +279,33 @@ func TestSessionsShowMoreMarkers(t *testing.T) {
 		t.Error("expected a 'more above' marker at the bottom of a long list")
 	}
 }
+
+func TestParseSessionsTSVTitleColumn(t *testing.T) {
+	out := "Claude\ta\t/workspace/projects/app\t2\tapp\tclaude --resume a\tFix login accents\n" +
+		"Gemini\ttag1\t\t1\ttag: tag1\tgemini\n"
+	items := parseSessionsTSV(out)
+	if len(items) != 2 {
+		t.Fatalf("got %d items", len(items))
+	}
+	if items[0].Title != "Fix login accents" {
+		t.Errorf("7th column must become the title, got %q", items[0].Title)
+	}
+	if items[1].Title != "tag: tag1" {
+		t.Errorf("rows without a title fall back to the label, got %q", items[1].Title)
+	}
+}
+
+func TestSessionsViewShowsTitleAndProject(t *testing.T) {
+	a := newSessionsApp(30, 0)
+	a.Width = 120
+	a.SessionItems = []SessionItem{
+		{Tool: "Claude", Cwd: "/workspace/projects/retro", Title: "Corrigir acentuação no login", Epoch: 1},
+		{Tool: "Codex", Cwd: "/workspace/projects/api", Title: "Add retry", Epoch: 2},
+	}
+	view := a.viewSessions()
+	for _, want := range []string{"TITLE", "PROJECT", "Corrigir acentuação no login", "retro", "Add retry", "api"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+}

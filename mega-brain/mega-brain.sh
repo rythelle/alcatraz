@@ -415,6 +415,24 @@ _mb_copy_verified() {
     return 0
 }
 
+# Record which Mega Brain task a CLI session worked on, so the Sessions screen
+# can title it (Context/sessions.tsv: "session_id<TAB>task"). Called by the
+# session-end and pre-compact hooks with the session id from their payload.
+cmd_link_session() {
+    local sid="${1:-}"
+    [ -z "$sid" ] && return 0
+    local project path task
+    project=$(detect_project)
+    path=$(get_context_path "$project")
+    [ -f "$path/Context/current-task.md" ] || return 0
+    task=$(grep -m1 "^# Task:" "$path/Context/current-task.md" 2>/dev/null | sed 's/^# Task: *//' | tr -d '\t\r' || true)
+    [ -z "$task" ] && return 0
+    local line
+    line="$(printf '%s\t%s' "$sid" "$task")"
+    grep -qxF "$line" "$path/Context/sessions.tsv" 2>/dev/null && return 0
+    printf '%s\n' "$line" >> "$path/Context/sessions.tsv"
+}
+
 cmd_init() {
     local project path
     project=$(detect_project)
@@ -911,6 +929,7 @@ case "${1:-help}" in
     supervise)        cmd_supervise ;;
     context-md)       shift; cmd_context_md "$@" ;;
     bridge-native)    cmd_bridge_native "${2:-}" ;;
+    link-session)     cmd_link_session "${2:-}" ;;
     init)             cmd_init ;;
     task)             cmd_task "${2:-}" ;;
     remember)         cmd_remember "${2:-}" "${3:-}" "${4:-}" ;;
@@ -937,6 +956,7 @@ Commands:
   mega-brain load                          Load full context (global + project)
   mega-brain context-md [--for <cli>]      Plain-markdown context (hook payload)
   mega-brain bridge-native <dir>           Link a CLI's native memory dir into the vault
+  mega-brain link-session <session-id>     Record the active task for a CLI session
   mega-brain init                          Initialize the current project
   mega-brain task <name>                   Create/load a task and set it active
   mega-brain remember <type> <name> [txt]  Save memory (pattern/decision/gotcha/note/preference)

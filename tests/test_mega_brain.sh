@@ -429,6 +429,19 @@ if echo "$out_ctx_claude" | grep -qF "[[native/"; then _fail "claude must not ge
 else _ok "claude skips native/ (loads MEMORY.md itself)"; fi
 detect_project() { echo "testproject"; }
 
+suite "cmd_link_session"
+detect_project() { echo "proj-link"; }
+( cmd_task "fix login accents" >/dev/null 2>&1 )
+( cmd_link_session "sess-123" )
+( cmd_link_session "sess-123" )
+_lk="$TMPDIR_BRAIN/proj-link/Context/sessions.tsv"
+assert_file_contains "session linked to the active task" "$_lk" "$(printf 'sess-123\tfix login accents')"
+assert_eq "relinking the same pair is a no-op" "$(wc -l < "$_lk" | tr -d ' ')" "1"
+( cmd_done "" >/dev/null 2>&1 )
+( cmd_link_session "sess-456" )
+assert_file_not_contains "no active task -> nothing recorded" "$_lk" "sess-456"
+detect_project() { echo "testproject"; }
+
 # --- Result ---
 echo ""
 echo "========================================"

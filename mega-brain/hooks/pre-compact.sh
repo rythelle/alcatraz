@@ -19,4 +19,9 @@ digest=$("$HELPER" precompact-digest "$payload" 2>/dev/null)
 trigger=$("$HELPER" precompact-trigger "$payload" 2>/dev/null || echo auto)
 
 mega-brain precompact "$trigger" "$digest" >/dev/null 2>&1 || true
+
+# Link this session to the active task (Sessions screen titles).
+sid=$(printf '%s' "$payload" | "$HELPER" json-field session_id 2>/dev/null)
+[ -n "$sid" ] && mega-brain link-session "$sid" >/dev/null 2>&1
+
 echo '{}'

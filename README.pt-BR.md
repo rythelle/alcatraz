@@ -671,14 +671,20 @@ têm sessões salvas, então nada de parede de linhas vazias. Cada linha é uma 
 retomável:
 
 ```
-   TOOL       PROJECT / TAG               LAST USED         ID
-▶  Claude     retro-job-hub               2026-07-05 02:33  a1b2c3d4
-   Claude     resume-adapter              2026-07-04 18:12  9f8e7d6c
-   Codex      retro-job-hub               2026-07-04 02:33  019fca34
-   opencode   1 session (latest)          2026-07-03 21:40
+   TOOL       TITLE                                    PROJECT           WHEN
+▶  Claude     Corrigir acentuação no login             retro-job-hub     2026-07-05 02:33
+   Claude     add-resume-export                        resume-adapter    2026-07-04 18:12
+   Codex      Adicionar retry no cliente da API        retro-job-hub     2026-07-04 02:33
+   opencode   1 session (latest)                       1 session (lat…   2026-07-03 21:40
 
   ↑/↓ select • enter resume • s shell • r refresh • ESC back
 ```
+
+O **TITLE** é a coisa mais explícita que se sabe da sessão: um título manual (`/rename` no
+Claude, thread renomeada no Codex), depois a tarefa ativa do Mega Brain em que a sessão
+trabalhou, depois o resumo gerado pela própria CLI (Claude), depois a primeira mensagem que
+você digitou (~60 caracteres) e, por fim, o nome do projeto. Um arquivo de sessão corrompido
+só cai para a próxima fonte: a sessão sempre aparece.
 
 Selecione uma e aperte **enter**. O Alcatraz abre um shell que a retoma e continua
 interativo. Sessões do Claude e do Codex são listadas **individualmente**: cada linha carrega

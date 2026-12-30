@@ -666,14 +666,20 @@ image rebuild. Only `alcatraz clean` wipes them.
 there's no wall of empty rows. Each line is a resumable session:
 
 ```
-   TOOL       PROJECT / TAG               LAST USED         ID
-▶  Claude     retro-job-hub               2026-07-05 02:33  a1b2c3d4
-   Claude     resume-adapter              2026-07-04 18:12  9f8e7d6c
-   Codex      retro-job-hub               2026-07-04 02:33  019fca34
-   opencode   1 session (latest)          2026-07-03 21:40
+   TOOL       TITLE                                    PROJECT           WHEN
+▶  Claude     Fix login accents                        retro-job-hub     2026-07-05 02:33
+   Claude     add-resume-export                        resume-adapter    2026-07-04 18:12
+   Codex      Add retry to the API client              retro-job-hub     2026-07-04 02:33
+   opencode   1 session (latest)                       1 session (lat…   2026-07-03 21:40
 
   ↑/↓ select • enter resume • s shell • r refresh • ESC back
 ```
+
+The **TITLE** is the most explicit thing known about the session: a manual title
+(`/rename` in Claude, a renamed Codex thread), then the active Mega Brain task the session
+worked on, then the CLI's own generated summary (Claude), then the first message you typed
+(first ~60 characters), and finally the project name. A damaged session file just falls
+through to the next source: the session is always listed.
 
 Highlight one and press **enter**. Alcatraz opens a shell that resumes it and stays
 interactive. Claude and Codex sessions are listed **individually**: each row carries its

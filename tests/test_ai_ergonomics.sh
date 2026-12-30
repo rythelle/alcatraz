@@ -88,6 +88,10 @@ out="$(hook start-gemini.sh "" ALCATRAZ_MOD_MEGABRAIN=off)"
 check "gemini: instructions without hookEventName" \
     'printf "%s" "$out" | grep -q alcatraz-instructions && ! printf "%s" "$out" | grep -q hookEventName'
 
+rm -f "$H/calls"
+hook session-end.sh claude ALCATRAZ_MOD_MEGABRAIN=on >/dev/null
+check "session end links the session id to the task" 'grep -q "^link-session s1$" "$H/calls"'
+
 echo ""
 echo "Result: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

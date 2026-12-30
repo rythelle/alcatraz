@@ -32,6 +32,7 @@ type SessionItem struct {
 	Epoch  int64  // last-modified time, for sorting/display
 	Label  string // human summary (project name, tag, or "N session(s)")
 	Resume string // exact command to run in the container to resume it
+	Title  string // what the session is about (manual title > Mega Brain task > summary > first prompt > project)
 }
 
 // parseSessionsTSV turns the tab-separated container output into sorted items,
@@ -44,9 +45,18 @@ func parseSessionsTSV(out string) []SessionItem {
 			continue
 		}
 		ep, _ := strconv.ParseInt(strings.TrimSpace(f[3]), 10, 64)
-		items = append(items, SessionItem{
+		it := SessionItem{
 			Tool: f[0], ID: f[1], Cwd: f[2], Epoch: ep, Label: f[4], Resume: f[5],
-		})
+		}
+		// The 7th column is optional: older containers (and the Gemini/opencode
+		// rows) don't have one, and fall back to the label.
+		if len(f) > 6 {
+			it.Title = strings.TrimSpace(f[6])
+		}
+		if it.Title == "" {
+			it.Title = it.Label
+		}
+		items = append(items, it)
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Epoch > items[j].Epoch })
 	return items
@@ -172,6 +182,42 @@ func (a *App) doSessionResumeQuit(command string) func() tea.Cmd {
 	}
 }
 
+// sessionTitleWidth gives the TITLE column whatever the window leaves after
+// the fixed columns (marker 5, tool 9, project 16, when 16, gaps 6), within
+// sane bounds; before the first WindowSizeMsg it assumes 100 columns.
+func (a *App) sessionTitleWidth() int {
+	w := a.Width
+	if w <= 0 {
+		w = 100
+	}
+	n := w - (5 + 9 + 16 + 16 + 6) - 2
+	if n < 20 {
+		n = 20
+	}
+	if n > 70 {
+		n = 70
+	}
+	return n
+}
+
+// sessionProject is the dimmed project column: the cwd's last element, or the
+// label for tools without a cwd (Gemini tags, opencode).
+func sessionProject(it SessionItem) string {
+	if it.Cwd != "" {
+		return filepath.Base(it.Cwd)
+	}
+	return it.Label
+}
+
+// padRunes right-pads s with spaces to n runes (fmt's %-*s counts bytes, which
+// misaligns accented titles).
+func padRunes(s string, n int) string {
+	if r := len([]rune(s)); r < n {
+		return s + strings.Repeat(" ", n-r)
+	}
+	return s
+}
+
 func clip(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
@@ -201,7 +247,9 @@ func (a *App) viewSessions() string {
 			end = len(a.SessionItems)
 		}
 
-		rows := []string{a.Styles.Hint.Render(fmt.Sprintf("  %-2s %-9s  %-26s  %-16s  %s", "", "TOOL", "PROJECT / TAG", "LAST USED", "ID"))}
+		titleW := a.sessionTitleWidth()
+		header := fmt.Sprintf("  %-2s %-9s  %-*s  %-16s  %s", "", "TOOL", titleW, "TITLE", "PROJECT", "WHEN")
+		rows := []string{a.Styles.Hint.Render(header)}
 		if start > 0 {
 			rows = append(rows, a.Styles.Hint.Render(fmt.Sprintf("     ↑ %d more above", start)))
 		}
@@ -210,16 +258,16 @@ func (a *App) viewSessions() string {
 			if it.Epoch > 0 {
 				when = time.Unix(it.Epoch, 0).Format("2006-01-02 15:04")
 			}
-			id := clip(it.ID, 8)
-			cells := "%-9s  %-26s  %-16s  %s"
+			title := padRunes(clip(it.Title, titleW), titleW)
+			project := padRunes(clip(sessionProject(it), 16), 16)
 			if start+i == a.SessionCursor {
 				// The highlighted row is re-styled character by character, which
 				// chops up any nested escape sequence and prints it as literal
 				// text. Keep the selected line unstyled inside.
-				line := fmt.Sprintf(cells, it.Tool, clip(it.Label, 26), when, id)
+				line := fmt.Sprintf("%-9s  %s  %s  %s", it.Tool, title, project, when)
 				rows = append(rows, "  "+a.Styles.Key.Render("▶ ")+a.Styles.PanelTitle.Render(line))
 			} else {
-				line := fmt.Sprintf(cells, it.Tool, clip(it.Label, 26), when, a.Styles.Hint.Render(id))
+				line := fmt.Sprintf("%-9s  %s  %s  %s", it.Tool, title, a.Styles.Hint.Render(project), when)
 				rows = append(rows, "     "+line)
 			}
 		}
