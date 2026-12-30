@@ -166,6 +166,30 @@ aFDrBz9vFqU4yBBmYXBYnqM8nJk7VqKJqH6T
 	}
 }
 
+// Every PEM private key header must be caught, not just the SSH ones:
+// PKCS#8 is what openssl genpkey writes and what a GCP service account JSON
+// carries in "private_key".
+func TestSanitizeText_AllPrivateKeyHeaders(t *testing.T) {
+	body := "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDZnotarealkey0\nQ29uZmlkZW50aWFsQm9keUxpbmVUd29Gb3JUaGVUZXN0T25seQ=="
+	for _, kind := range []string{"", "EC ", "ENCRYPTED ", "RSA ", "OPENSSH ", "DSA "} {
+		input := "-----BEGIN " + kind + "PRIVATE KEY-----\n" + body + "\n-----END " + kind + "PRIVATE KEY-----"
+		result := SanitizeText(input, false)
+		if strings.Contains(result.Output, "Q29uZmlkZW50aWFs") || strings.Contains(result.Output, "MIIEvQ") {
+			t.Errorf("%sPRIVATE KEY body leaked: %q", kind, result.Output)
+		}
+	}
+	// A GCP service account, as the model would see it after a Read.
+	sa := `{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\n` + body + `\n-----END PRIVATE KEY-----\n"}`
+	if out := SanitizeText(sa, false).Output; strings.Contains(out, "Q29uZmlkZW50aWFs") {
+		t.Errorf("service account key leaked: %q", out)
+	}
+	// A partial read that cut the END line off.
+	partial := "-----BEGIN PRIVATE KEY-----\n" + body + "\n"
+	if out := SanitizeText(partial, false).Output; strings.Contains(out, "Q29uZmlkZW50aWFs") {
+		t.Errorf("key without END leaked: %q", out)
+	}
+}
+
 func TestSanitizeText_EnvSecret(t *testing.T) {
 	input := "DATABASE_URL=postgresql://user:pass@host:5432/db\n"
 	result := SanitizeText(input, false)

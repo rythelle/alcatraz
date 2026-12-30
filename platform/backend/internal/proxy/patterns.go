@@ -415,7 +415,10 @@ var SensitivePatterns = []SensitivePattern{
 	// ═══════════════════════════════════════════════════════════════════════
 	{
 		"ssh_private_key",
-		re(`(?s)-----BEGIN (?:OPENSSH|RSA|ECDSA|DSA|ED25519) PRIVATE KEY-----.*?-----END (?:OPENSSH|RSA|ECDSA|DSA|ED25519) PRIVATE KEY-----`),
+		// Any "BEGIN ... PRIVATE KEY" header: PKCS#8 (plain, ENCRYPTED), EC, RSA,
+		// OPENSSH, DSA... When the END line is missing (a partial read), the
+		// header plus the base64 body that follows is redacted anyway.
+		re(`(?s)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:.*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|[A-Za-z0-9+/=\s:,-]*)`),
 		"[REDACTED_BY_ALCATRAZ_PRIVATE_KEY]",
 	},
 	{
