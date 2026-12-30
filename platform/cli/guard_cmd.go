@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/alcatraz/alcatraz/cli/internal/config"
 	"github.com/alcatraz/alcatraz/cli/internal/guard"
 	"github.com/spf13/cobra"
 )
@@ -26,6 +28,8 @@ backend and hot-reloaded on save.`,
 		guardTestCmd(),
 		guardStatusCmd(),
 		guardAuditCmd(),
+		guardAllowCmd(),
+		guardMocksCmd(),
 	)
 	return cmd
 }
@@ -254,4 +258,128 @@ func condense(line string) string {
 		line = line[:120] + "…"
 	}
 	return line
+}
+
+// currentProject is the project `guard allow` writes to: --project, else the
+// active workspace, else the current directory.
+func currentProject(flag string) (string, error) {
+	p := flag
+	if p == "" {
+		p = state.GetWorkspace()
+	}
+	if p == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		p = wd
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("project directory does not exist: %s", abs)
+	}
+	return abs, nil
+}
+
+func guardAllowCmd() *cobra.Command {
+	var typ, project string
+	var global bool
+	cmd := &cobra.Command{
+		Use:   "allow <value>",
+		Short: "Let one exact mock value through the Guard",
+		Long: `Allow one exact literal (never a regex) through the Guard.
+
+By default it goes into the current project's .alcatraz/mocks.yml — commit
+that file so teammates and every AI working on the project share it. The AI
+is told the effective list at session start, so it uses these values in
+mocks, fixtures and tests instead of inventing realistic ones the Guard would
+redact. --global writes guard-rules.yml's allowlist instead.
+
+Only add FICTITIOUS values: the value stops being protected everywhere.`,
+		Example: `  alcatraz guard allow "529.982.247-25" --type cpf
+  alcatraz guard allow "qa@acme.test" --type email --project ~/code/acme
+  alcatraz guard allow "x@corp.com" --global`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			value := args[0]
+			fmt.Println(guard.AllowWarning)
+			fmt.Println()
+			if global {
+				added, err := guard.AddGlobalAllow(value)
+				if err != nil {
+					return err
+				}
+				if !added {
+					fmt.Printf("Already allowed globally (%s).\n", guard.Path())
+					return nil
+				}
+				fmt.Printf("✓ Added to the global allowlist (%s). The backend hot-reloads it within ~1s.\n", guard.Path())
+				return nil
+			}
+			dir, err := currentProject(project)
+			if err != nil {
+				return err
+			}
+			added, err := guard.AddProjectMock(dir, typ, value)
+			if err != nil {
+				return err
+			}
+			path := guard.ProjectMocksPath(dir)
+			if !added {
+				fmt.Printf("Already listed in %s.\n", path)
+				return nil
+			}
+			fmt.Printf("✓ Added to %s.\n", path)
+			fmt.Println("  Project values count only when the Guard would redact that exact value on")
+			fmt.Println("  its own (a complete card, CPF, CNPJ, e-mail, phone or key); anything else is")
+			fmt.Println("  ignored and logged. Use --global for other values.")
+			fmt.Println("  The Guard picks it up within a few seconds (the project must be mounted —")
+			fmt.Println("  restart Alcatraz if it was added to PROJECT_PATHS after start). New AI")
+			fmt.Println("  sessions see it in their mock list; commit the file to share it.")
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&typ, "type", "other", "kind of value: cpf, cnpj, card, email, phone, key, … (project file only)")
+	cmd.Flags().StringVar(&project, "project", "", "project directory (default: the active workspace)")
+	cmd.Flags().BoolVar(&global, "global", false, "write ~/.alcatraz/guard-rules.yml instead of the project's mocks.yml")
+	return cmd
+}
+
+func guardMocksCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "mocks",
+		Short: "List the values the Guard always lets through, by origin",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			projects := append([]string{state.GetWorkspace()}, config.LoadProjectPaths(projectRoot)...)
+			for _, o := range guard.EffectiveMocks(projectRoot, projects) {
+				fmt.Printf("%s  (%s)\n", o.Name, o.Path)
+				if o.Err != nil {
+					fmt.Printf("  ⚠  %v — its values are NOT allowed until fixed\n\n", o.Err)
+					continue
+				}
+				if len(o.Values) == 0 {
+					fmt.Println("  (none)")
+				}
+				for _, t := range guard.SortedTypes(o.Values) {
+					vals := o.Values[t]
+					if o.Name == "Global" {
+						// The global allowlist may hold real values; mask
+						// them like 'guard list' does.
+						masked := make([]string, len(vals))
+						for i, v := range vals {
+							masked[i] = guard.Mask(v)
+						}
+						vals = masked
+					}
+					fmt.Printf("  %-6s %s\n", t+":", strings.Join(vals, ", "))
+				}
+				fmt.Println()
+			}
+			fmt.Println("Add one:  alcatraz guard allow \"<value>\" --type <type>   (exact literal, fictitious only)")
+			return nil
+		},
+	}
 }

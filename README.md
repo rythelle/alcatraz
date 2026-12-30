@@ -408,6 +408,48 @@ markers:
 mode: balanced
 ```
 
+### Mock data: test values that pass through
+
+AIs love to invent realistic fixtures: a checksum-valid CPF, a Luhn-valid card. Guard
+redacts those, and the test the AI just wrote breaks for no visible reason. So Guard
+always lets three sets of **exact literals** through (never regexes, which would open a
+predictable bypass):
+
+- a **built-in pack** of publicly documented test data: brand test cards
+  (`4111111111111111`, `5555555555554444`, …), a few widely published checksum-valid
+  CPFs/CNPJs, RFC 2606 emails (`user@example.com`), reserved fictitious phones and
+  test-shaped keys ([`pack.yml`](platform/backend/internal/mocks/pack.yml));
+- each mounted project's **`.alcatraz/mocks.yml`**, committed in the repo so the whole
+  team shares it:
+  ```yaml
+  mocks:
+    cpf:   ["529.982.247-25"]
+    email: ["qa.team@example.org"]
+  ```
+- the global `allow:` list in `guard-rules.yml`.
+
+Every AI session is told the effective list for its project at start, with the rule to
+use only those values in mocks, fixtures and tests. Need another one?
+
+```bash
+alcatraz guard allow "529.982.247-25" --type cpf   # current project's mocks.yml
+alcatraz guard allow "x@corp.com" --global         # guard-rules.yml
+alcatraz guard mocks                               # effective list, by origin
+```
+
+Only add **fictitious** values: once allowed, a value is no longer protected, in every
+project (the proxy can't tell which project a request comes from, so it allows the union).
+Edits to `mocks.yml` are picked up within a few seconds; a broken file is skipped, which
+means more redaction, never less.
+
+A project's `mocks.yml` sits in a repository the sandbox can write to, so a cloned repo or
+an agent could edit it. The Guard therefore keeps a value from it only when it would redact
+that **exact value on its own, as one piece**: a complete card, CPF, CNPJ, email, phone or
+key. Fragments (`-`, `@`, `sk-ant-`), context words (`password=`, `Bearer`) and anything
+shorter are ignored and logged. Mock values also only pass as a **whole word**: never as
+part of a longer number, address or key. Anything else goes in the global list, which
+only the host can edit.
+
 ### What Guard does and doesn't do
 
 **✅ What it covers:**
@@ -508,7 +550,7 @@ alcatraz checkpoint [MSG]         # [module] Snapshot the workspace (auto on run
 alcatraz checkpoints              # [module] List workspace checkpoints
 alcatraz rollback [N|HASH]        # [module] Restore workspace files to a checkpoint
 alcatraz resources                # Live Docker resource stats
-alcatraz guard ...                # Manage Guard rules (add/list/mode/test/status/audit)
+alcatraz guard ...                # Manage Guard rules (add/list/mode/test/status/audit/allow/mocks)
 alcatraz test-guard               # Run Guard sanitizer tests
 alcatraz test-security            # Run full security isolation test suite
 ```
@@ -526,6 +568,9 @@ alcatraz guard mode balanced|strict               # show or set sensitivity
 alcatraz guard test "<text>"                      # run text through the live engine
 alcatraz guard status                             # rules, mode, reload state
 alcatraz guard audit                              # what has been redacted
+alcatraz guard allow "<value>" --type cpf         # let one mock literal through (project's mocks.yml)
+alcatraz guard allow "<value>" --global           # …or guard-rules.yml's allowlist
+alcatraz guard mocks                              # every always-allowed value, by origin
 ```
 
 **Workspace aliases** let you switch between projects without typing full paths:
