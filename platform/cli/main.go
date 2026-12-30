@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
 	"github.com/alcatraz/alcatraz/cli/internal/config"
 	"github.com/alcatraz/alcatraz/cli/internal/docker"
 	"github.com/alcatraz/alcatraz/cli/internal/guard"
@@ -264,6 +265,7 @@ func runCmd() *cobra.Command {
 			prevWorkspace := state.GetWorkspace()
 			state.SetWorkspace(absPath)
 			docker.EnsureContextDir(projectRoot)
+			checkpoint.Auto(projectRoot, "auto: session start")
 
 			extraPaths := config.LoadProjectPaths(projectRoot)
 			if err := compose.GenerateOverride(absPath, extraPaths); err != nil {
@@ -426,6 +428,7 @@ func execCmd() *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			command := strings.Join(args, " ")
+			checkpoint.Auto(projectRoot, "auto: before exec")
 			envArgs := config.CollectAPIEnvArgs()
 			c := compose.Exec("alcatraz", command, envArgs...)
 			c.Stdout = os.Stdout
@@ -499,6 +502,8 @@ func shellCmd() *cobra.Command {
 			if absPath != "" {
 				workdir = "/workspace/projects/" + filepath.Base(absPath)
 			}
+
+			checkpoint.Auto(projectRoot, "auto: session start")
 
 			// (Re)start only when necessary: the container is down, or the target
 			// project isn't mounted in the running one (e.g. the workspace was

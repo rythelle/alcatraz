@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
 	"github.com/alcatraz/alcatraz/cli/internal/config"
 	"github.com/alcatraz/alcatraz/cli/internal/docker"
 	"github.com/alcatraz/alcatraz/cli/internal/modules"
@@ -673,6 +674,7 @@ func (a *App) doRunStart(absPath string, restart bool) tea.Cmd {
 	return func() tea.Msg {
 		a.State.SetWorkspace(absPath)
 		docker.EnsureContextDir(a.ProjectRoot)
+		checkpoint.Auto(a.ProjectRoot, "auto: session start")
 
 		extraPaths := config.LoadProjectPaths(a.ProjectRoot)
 		if err := a.Compose.GenerateOverride(absPath, extraPaths); err != nil {
@@ -713,6 +715,7 @@ func (a *App) doRunStart(absPath string, restart bool) tea.Cmd {
 }
 
 func (a *App) doExec(cmdStr string) tea.Cmd {
+	checkpoint.Auto(a.ProjectRoot, "auto: before exec")
 	envArgs := config.CollectAPIEnvArgs()
 	cmd := a.Compose.Exec("alcatraz", cmdStr, envArgs...)
 	return a.runCmd(cmd, fmt.Sprintf("exec: %s", cmdStr))
