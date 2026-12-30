@@ -63,7 +63,10 @@ services:
       lighthouse:
         condition: service_healthy
     volumes:
+      # The CA certificate is shared with the sandbox (its tools trust it);
+      # the CA KEY lives in a volume only Guard mounts.
       - alcatraz-ca-certs:/shared-certs
+      - alcatraz-ca-key:/ca-private
       - alcatraz-audit:/var/log/alcatraz
       # Guard user rules — the host directory is mounted read-only.
       # Mounting the directory (not the file) lets fsnotify hot-reload edits and
@@ -331,6 +334,8 @@ volumes:
   alcatraz-workspace-cache:
     driver: local
   alcatraz-ca-certs:
+    driver: local
+  alcatraz-ca-key:
     driver: local
   alcatraz-audit:
     driver: local

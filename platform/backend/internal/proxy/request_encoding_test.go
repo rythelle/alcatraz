@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,5 +122,28 @@ func TestLeafCertificatesAreCached(t *testing.T) {
 	c, _ := ca.GenerateCertForHost("api.openai.com")
 	if a != b || a == c || a.Leaf.DNSNames[0] != "api.anthropic.com" {
 		t.Fatal("leaf certificate cache keyed wrong")
+	}
+}
+
+// The CA key must live outside the directory shared with the sandbox, and a
+// key an older version left there is moved out.
+func TestCAKeyKeptOutOfSharedDir(t *testing.T) {
+	shared, private := t.TempDir(), t.TempDir()
+	old, err := NewCA(shared) // older layout: key next to the cert
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := NewCAWithKeyDir(shared, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(shared, "ca-key.pem")); !os.IsNotExist(err) {
+		t.Fatal("CA key still in the shared directory")
+	}
+	if !bytes.Equal(ca.CertPEM(), old.CertPEM()) {
+		t.Fatal("migration regenerated the CA instead of keeping it")
+	}
+	if info, err := os.Stat(filepath.Join(private, "ca-key.pem")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("private key missing or wrong mode: %v", err)
 	}
 }

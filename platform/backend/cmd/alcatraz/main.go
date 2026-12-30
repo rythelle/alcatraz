@@ -54,6 +54,7 @@ func main() {
 		Port:         cfg.ProxyPort,
 		Upstream:     "lighthouse:3128",
 		CertDir:      "/shared-certs",
+		KeyDir:       "/ca-private",
 		AuditLogPath: cfg.AuditLogPath,
 		StatsLogPath: cfg.StatsLogPath,
 		RulesPath:    cfg.GuardRulesPath,

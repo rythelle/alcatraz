@@ -32,10 +32,23 @@ type CA struct {
 	leaves map[string]*tls.Certificate
 }
 
+// NewCA keeps the CA certificate and key in the same directory.
 func NewCA(certDir string) (*CA, error) {
+	return NewCAWithKeyDir(certDir, certDir)
+}
+
+// NewCAWithKeyDir keeps the key apart from the certificate. The certificate
+// directory is shared with the sandbox (its tools must trust the CA); the key
+// must not be, since whoever holds it can impersonate any site to them.
+func NewCAWithKeyDir(certDir, keyDir string) (*CA, error) {
 	ca := &CA{
 		certPath: filepath.Join(certDir, "ca-cert.pem"),
-		keyPath:  filepath.Join(certDir, "ca-key.pem"),
+		keyPath:  filepath.Join(keyDir, "ca-key.pem"),
+	}
+	if keyDir != certDir {
+		if err := moveLegacyKey(filepath.Join(certDir, "ca-key.pem"), ca.keyPath); err != nil {
+			return nil, fmt.Errorf("ca: %w", err)
+		}
 	}
 
 	if err := ca.loadOrGenerate(); err != nil {
@@ -45,8 +58,34 @@ func NewCA(certDir string) (*CA, error) {
 	return ca, nil
 }
 
+// moveLegacyKey moves a key older versions wrote next to the certificate into
+// the private directory, then deletes it from the shared one.
+func moveLegacyKey(legacy, dest string) error {
+	data, err := os.ReadFile(legacy)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read legacy key: %w", err)
+	}
+	if _, err := os.Stat(dest); os.IsNotExist(err) {
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			return fmt.Errorf("mkdir: %w", err)
+		}
+		if err := os.WriteFile(dest, data, 0o600); err != nil {
+			return fmt.Errorf("write key: %w", err)
+		}
+	}
+	if err := os.Remove(legacy); err != nil {
+		return fmt.Errorf("remove legacy key: %w", err)
+	}
+	return nil
+}
+
 func (ca *CA) loadOrGenerate() error {
-	if _, err := os.Stat(ca.certPath); err == nil {
+	_, certErr := os.Stat(ca.certPath)
+	_, keyErr := os.Stat(ca.keyPath)
+	if certErr == nil && keyErr == nil {
 		return ca.load()
 	}
 	return ca.generate()
@@ -137,6 +176,9 @@ func (ca *CA) generate() error {
 
 	if err := os.WriteFile(ca.certPath, certPEM, 0o644); err != nil {
 		return fmt.Errorf("write cert: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(ca.keyPath), 0o700); err != nil {
+		return fmt.Errorf("mkdir: %w", err)
 	}
 	if err := os.WriteFile(ca.keyPath, keyPEM, 0o600); err != nil {
 		return fmt.Errorf("write key: %w", err)

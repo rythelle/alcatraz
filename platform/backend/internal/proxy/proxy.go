@@ -40,6 +40,7 @@ type ProxyConfig struct {
 	Port         int
 	Upstream     string
 	CertDir      string
+	KeyDir       string // CA key; defaults to CertDir
 	AuditLogPath string
 	StatsLogPath string
 	RulesPath    string
@@ -48,7 +49,11 @@ type ProxyConfig struct {
 }
 
 func NewProxy(cfg ProxyConfig, log zerolog.Logger) (*Proxy, error) {
-	ca, err := NewCA(cfg.CertDir)
+	keyDir := cfg.KeyDir
+	if keyDir == "" {
+		keyDir = cfg.CertDir
+	}
+	ca, err := NewCAWithKeyDir(cfg.CertDir, keyDir)
 	if err != nil {
 		return nil, fmt.Errorf("ca: %w", err)
 	}
