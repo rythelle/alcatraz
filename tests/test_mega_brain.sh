@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Automated tests for mega-brain/mega-brain.sh
-#   Run: bash mega-brain/test_mega_brain.sh
+#   Run: bash tests/test_mega_brain.sh
 # mega-brain.sh uses 'exit' in some functions, so cmd_* calls are wrapped in subshells ().
 
 set -uo pipefail
 
-BRAIN_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mega-brain.sh"
+BRAIN_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../mega-brain" && pwd)/mega-brain.sh"
 
 if [ ! -f "$BRAIN_SCRIPT" ]; then
     echo "ERROR: mega-brain.sh not found at $BRAIN_SCRIPT"
