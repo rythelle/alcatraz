@@ -135,24 +135,9 @@ func CollectAPIEnvArgs() []string {
 // NextAction file for post-TUI actions.
 const nextActionFile = ".alcatraz-next-action"
 
-// ReadNextAction reads the pending post-TUI action.
-func ReadNextAction(projectRoot string) (action string, target string) {
-	path := filepath.Join(projectRoot, nextActionFile)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", ""
-	}
-	os.Remove(path)
-	parts := strings.SplitN(string(data), "|", 2)
-	if len(parts) == 2 {
-		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-	}
-	return strings.TrimSpace(string(data)), ""
-}
-
 // WriteNextAction writes a post-TUI action. target may itself contain '|'
-// (e.g. a shell-run command); ReadNextAction preserves everything after the
-// first separator.
+// (e.g. a shell-run command); the alcatraz wrapper preserves everything after
+// the first separator.
 func WriteNextAction(projectRoot, action, target string) error {
 	path := filepath.Join(projectRoot, nextActionFile)
 	return os.WriteFile(path, []byte(fmt.Sprintf("%s|%s", action, target)), 0644)

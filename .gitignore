@@ -16,3 +16,5 @@ docker-compose.override.yml
 platform/backend/alcatraz
 platform/backend/healthcheck
 platform/backend/*.test
+/alcatraz-cli
+platform/sandbox-helper/sandbox-helper

@@ -605,14 +605,6 @@ func ResolveProjectRoot() string {
 	return dir
 }
 
-// CheckDocker verifies docker is available.
-func CheckDocker() error {
-	if _, err := exec.LookPath("docker"); err != nil {
-		return fmt.Errorf("docker not found in PATH")
-	}
-	return nil
-}
-
 // ── Command implementations ──
 
 // resolveRunPath turns the Run screen's input (empty, a saved alias, or a
