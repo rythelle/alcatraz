@@ -31,6 +31,41 @@ run_init() {
         GIT_CONFIG_NOSYSTEM=1 "$@" bash "$ROOT/docker-init/alcatraz-init.sh" >/dev/null 2>&1
 }
 
+# ── B: git identity + credential helper ─────────────────────────────────────
+suite "alcatraz-init: git identity and tokens"
+H="$TMP/home-git"
+mkdir -p "$H/.local/bin"
+cp "$ROOT/docker-init/alcatraz-git-credential.sh" "$H/.local/bin/alcatraz-git-credential"
+chmod +x "$H/.local/bin/alcatraz-git-credential"
+GH_TOK="ghp_$(printf 'A1b2%.0s' 1 2 3 4 5 6 7 8 9)"
+GL_TOK="glpat-$(printf 'Zz9_%.0s' 1 2 3 4 5)"
+run_init ALCATRAZ_GIT_NAME="Test Person" ALCATRAZ_GIT_EMAIL="test@example.com" \
+    ALCATRAZ_GIT_TOKEN_GITHUB="$GH_TOK" ALCATRAZ_GIT_TOKEN_GITLAB="$GL_TOK" ALCATRAZ_GITLAB_HOST=git.acme.io
+g() { env -i PATH="$PATH" HOME="$H" GIT_CONFIG_NOSYSTEM=1 "$@"; }
+check "user.email set globally" '[ "$(g git config --global user.email)" = "test@example.com" ]'
+check "user.name set globally" '[ "$(g git config --global user.name)" = "Test Person" ]'
+
+fill() {   # <host> [extra env…] -> password line from `git credential fill`
+    local host="$1"; shift
+    printf 'protocol=https\nhost=%s\n\n' "$host" \
+        | g GIT_TERMINAL_PROMPT=0 "$@" git credential fill 2>/dev/null | sed -n 's/^password=//p'
+}
+check "credential fill returns the GitHub token" \
+    '[ "$(fill github.com ALCATRAZ_GIT_TOKEN_GITHUB="$GH_TOK")" = "$GH_TOK" ]'
+check "credential fill returns the GitLab token for the configured host" \
+    '[ "$(fill git.acme.io ALCATRAZ_GIT_TOKEN_GITLAB="$GL_TOK" ALCATRAZ_GITLAB_HOST=git.acme.io)" = "$GL_TOK" ]'
+check "other hosts get nothing" '[ -z "$(fill example.org ALCATRAZ_GIT_TOKEN_GITHUB="$GH_TOK")" ]'
+check "no token anywhere on disk (grep -r ghp_ ~)" '! grep -rq "ghp_\|glpat-" "$H"'
+
+# A repo's own identity still wins.
+repo="$TMP/repo"; g git init -q "$repo"; g git -C "$repo" config user.email repo@local.test
+check "repo-local identity wins" '[ "$(g git -C "$repo" config user.email)" = "repo@local.test" ]'
+
+# Tokens removed -> helper entries removed (no stale wiring).
+run_init
+check "token unset -> credential helper unwired" '! g git config --global --get-regexp "^credential\." >/dev/null'
+check "empty identity is a no-op (previous value kept)" '[ "$(g git config --global user.email)" = "test@example.com" ]'
+
 # ── A: routing agents ───────────────────────────────────────────────────────
 suite "alcatraz-init: model routing agents"
 H="$TMP/home-routing"

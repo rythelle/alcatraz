@@ -1,12 +1,21 @@
 #!/bin/bash
 # Alcatraz - container boot init for the AI-ergonomics features. Idempotent.
 #
+#   * git identity   (ALCATRAZ_GIT_NAME / ALCATRAZ_GIT_EMAIL) -> git config --global
+#   * repo tokens    (ALCATRAZ_GIT_TOKEN_GITHUB / _GITLAB)    -> credential helper
 #   * model routing  (ALCATRAZ_MOD_ROUTING)                   -> per-CLI "quick" agents
+#
+# Tokens are never written to disk: ~/.gitconfig only names the helper
+# (alcatraz-git-credential), which reads the token from the environment at
+# push/fetch time. $HOME is a persisted volume and `git remote -v` prints
+# remote URLs, so neither may ever hold a token.
 set -u
 
 HOME_DIR="${ALCATRAZ_HOME:-/home/alcatraz_runner}"   # test seam
 export HOME="$HOME_DIR"
 ROUTING_DIR="${ALCATRAZ_ROUTING_DIR:-/etc/alcatraz-routing}"
+CRED_HELPER="${ALCATRAZ_GIT_CREDENTIAL:-$HOME_DIR/.local/bin/alcatraz-git-credential}"
+GITLAB_HOST_NAME="${ALCATRAZ_GITLAB_HOST:-gitlab.com}"
 
 is_on() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
@@ -14,6 +23,32 @@ is_on() {
     esac
     return 1
 }
+
+# ── Git identity ────────────────────────────────────────────────────────────
+# A global default: a repo's own `git config user.*` still wins. Empty -> no-op.
+[ -n "${ALCATRAZ_GIT_NAME:-}" ]  && git config --global user.name  "$ALCATRAZ_GIT_NAME"
+[ -n "${ALCATRAZ_GIT_EMAIL:-}" ] && git config --global user.email "$ALCATRAZ_GIT_EMAIL"
+
+# ── Credential helper, scoped per host ──────────────────────────────────────
+# Wired only while a token is configured; removed again when it is unset (or
+# the GitLab host changes), so a stale entry never shadows another credential
+# source. Only sections that name our helper are touched.
+git config --global --get-regexp '^credential\..*\.helper$' 2>/dev/null \
+    | while read -r key value; do
+        [ "$value" = "!$CRED_HELPER" ] && echo "$key"
+    done | sort -u | while read -r key; do
+        git config --global --unset-all "$key" 2>/dev/null || true
+    done
+wire_helper() {
+    local url="$1" token="$2"
+    if [ -n "$token" ]; then
+        # The empty entry resets any inherited helper list for this host.
+        git config --global --add "credential.$url.helper" ""
+        git config --global --add "credential.$url.helper" "!$CRED_HELPER"
+    fi
+}
+wire_helper "https://github.com" "${ALCATRAZ_GIT_TOKEN_GITHUB:-}"
+wire_helper "https://$GITLAB_HOST_NAME" "${ALCATRAZ_GIT_TOKEN_GITLAB:-}"
 
 # ── Model routing ───────────────────────────────────────────────────────────
 # The instructions half lives in `alcatraz-helper instructions`; this installs

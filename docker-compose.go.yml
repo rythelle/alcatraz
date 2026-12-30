@@ -6,6 +6,22 @@ services:
   lighthouse:
     container_name: alcatraz-lighthouse
     image: ubuntu/squid:latest
+    # The self-hosted GitLab host joins the allowlist ONLY while a GitLab token
+    # is configured: the jail stays closed by default. Compose resolves the
+    # condition here, so the token itself never reaches this container.
+    environment:
+      - ALCATRAZ_ALLOW_GITLAB_HOST=${ALCATRAZ_GIT_TOKEN_GITLAB:+${ALCATRAZ_GITLAB_HOST:-gitlab.com}}
+    # squid.conf includes /etc/squid/alcatraz-extra.conf; write it, then hand
+    # over to the image's own entrypoint unchanged.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        : > /etc/squid/alcatraz-extra.conf
+        case "$$ALCATRAZ_ALLOW_GITLAB_HOST" in
+          ""|*[!A-Za-z0-9.-]*) ;;
+          *) echo "acl allowed_domains dstdomain $$ALCATRAZ_ALLOW_GITLAB_HOST" > /etc/squid/alcatraz-extra.conf ;;
+        esac
+        exec entrypoint.sh -f /etc/squid/squid.conf -NYC
     volumes:
       - ./squid.conf:/etc/squid/squid.conf:ro
     # Squid is the ONLY service on egress-net — it is the single hole in the wall
@@ -111,9 +127,11 @@ services:
       # request file, and the host performs one approved https GET on its behalf.
       # See websearch.go for the trust model.
       - ./tools/websearch.sh:/home/alcatraz_runner/.local/bin/websearch:ro
-      # AI ergonomics: boot init (routing agents) and the routing tiers read by
+      # AI ergonomics: boot init (git identity, credential helper, routing
+      # agents), the env-only credential helper, and the routing tiers read by
       # `alcatraz-helper instructions`.
       - ./docker-init/alcatraz-init.sh:/home/alcatraz_runner/.local/bin/alcatraz-init:ro
+      - ./docker-init/alcatraz-git-credential.sh:/home/alcatraz_runner/.local/bin/alcatraz-git-credential:ro
       - ./routing:/etc/alcatraz-routing:ro
       # Mega Brain - command (+ brain alias) and unified hook init
       - ./mega-brain/mega-brain.sh:/home/alcatraz_runner/.local/bin/mega-brain:ro
@@ -241,6 +259,16 @@ services:
       - ALCATRAZ_ROUTING_CLAUDE_SMALL=${ALCATRAZ_ROUTING_CLAUDE_SMALL:-haiku}
       - ALCATRAZ_ROUTING_CODEX_SMALL=${ALCATRAZ_ROUTING_CODEX_SMALL:-}
       - ALCATRAZ_ROUTING_OPENCODE_SMALL=${ALCATRAZ_ROUTING_OPENCODE_SMALL:-}
+      # Git identity + repo tokens. Tokens stay in the environment only: the
+      # alcatraz-git-credential helper hands them to git at push/fetch time.
+      - ALCATRAZ_GIT_NAME=${ALCATRAZ_GIT_NAME:-}
+      - ALCATRAZ_GIT_EMAIL=${ALCATRAZ_GIT_EMAIL:-}
+      - ALCATRAZ_GIT_TOKEN_GITHUB=${ALCATRAZ_GIT_TOKEN_GITHUB:-}
+      - ALCATRAZ_GIT_TOKEN_GITLAB=${ALCATRAZ_GIT_TOKEN_GITLAB:-}
+      - ALCATRAZ_GITLAB_HOST=${ALCATRAZ_GITLAB_HOST:-gitlab.com}
+      - GH_TOKEN=${ALCATRAZ_GIT_TOKEN_GITHUB:-}
+      - GITLAB_TOKEN=${ALCATRAZ_GIT_TOKEN_GITLAB:-}
+      - GITLAB_HOST=${ALCATRAZ_GITLAB_HOST:-gitlab.com}
       # Mega Brain optional prefix grouping (set both to enable)
       - MEGABRAIN_GROUP_PREFIX=${MEGABRAIN_GROUP_PREFIX:-}
       - MEGABRAIN_GROUP_DIR=${MEGABRAIN_GROUP_DIR:-}

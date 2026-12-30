@@ -263,6 +263,30 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+### Identidade git e tokens de repositório
+
+Para toda IA commitar como você e conseguir dar push sem improvisar, defina no `.env`:
+
+```bash
+ALCATRAZ_GIT_NAME="Seu Nome"
+ALCATRAZ_GIT_EMAIL=voce@users.noreply.github.com
+ALCATRAZ_GIT_TOKEN_GITHUB=github_pat_...     # fine-grained, limitado aos repos que a IA precisa
+ALCATRAZ_GIT_TOKEN_GITLAB=glpat-...          # opcional
+ALCATRAZ_GITLAB_HOST=gitlab.com              # ou seu GitLab self-hosted
+```
+
+- A identidade é gravada com `git config --global` no boot. O `user.name` / `user.email`
+  do próprio repo continua valendo.
+- Os tokens nunca vão para o disco. O `~/.gitconfig` só aponta um credential helper
+  (`alcatraz-git-credential`) que lê o token do ambiente na hora do push/fetch; nada fica no
+  volume persistido do home nem numa URL de remote (`git remote -v`). Também são exportados
+  como `GH_TOKEN` / `GITLAB_TOKEN` para o `gh` / `glab`.
+- O host do GitLab entra na allowlist do Lighthouse **só enquanto** houver token do GitLab.
+- Use tokens fine-grained limitados aos repos que a IA deve mexer (GitHub: *Contents: read
+  and write*; GitLab: project access token com `read_repository` / `write_repository`). Se
+  um agente ecoar um deles, o Guard redige.
+- Commits de checkpoint mantêm a identidade própria `alcatraz <checkpoint@alcatraz.local>`.
+
 ---
 
 ## Guard
@@ -769,6 +793,10 @@ Copie o `.env.example` para `.env` e ajuste. O Docker Compose lê o `.env` autom
 | `ALCATRAZ_ROUTING_CLAUDE_SMALL` | `haiku` | routing: modelo do subagente `quick` do Claude. |
 | `ALCATRAZ_ROUTING_CODEX_SMALL` | (nenhum) | routing: modelo do `codex exec -m`. Vazio = o Codex faz as tarefas pequenas ele mesmo. |
 | `ALCATRAZ_ROUTING_OPENCODE_SMALL` | (nenhum) | routing: `provider/model` do agente `quick` do opencode. |
+| `ALCATRAZ_GIT_NAME` / `ALCATRAZ_GIT_EMAIL` | (nenhum) | Identidade git global dentro da sandbox. Vazio não mexe no git. |
+| `ALCATRAZ_GIT_TOKEN_GITHUB` | (nenhum) | Token do GitHub, entregue ao git por um credential helper a partir do ambiente (nunca gravado em disco). Também `GH_TOKEN`. |
+| `ALCATRAZ_GIT_TOKEN_GITLAB` | (nenhum) | Token do GitLab, mesmo mecanismo. Também `GITLAB_TOKEN`. Sua presença libera o `ALCATRAZ_GITLAB_HOST` no Lighthouse. |
+| `ALCATRAZ_GITLAB_HOST` | `gitlab.com` | Host do GitLab para o token acima. |
 | `ALCATRAZ_SEARCH_PROVIDER` | auto | websearch, lado host: `ddg` (sem chave), `brave` ou `searxng`. |
 | `BRAVE_SEARCH_API_KEY` | (nenhum) | websearch, lado host: seleciona e autentica o provedor Brave. |
 | `ALCATRAZ_SEARXNG_URL` | (nenhum) | websearch, lado host: URL base de uma instância SearXNG que devolva JSON. |
@@ -861,6 +889,8 @@ A sandbox **não tem rota para a internet**. Ela vive numa rede Docker `internal
 ### Domínios permitidos
 
 `github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `googleapis.com`, `openai.com`, `statsigapi.net`, `opencode.ai`, `sentry.io`, `models.dev`
+
+Mais o `ALCATRAZ_GITLAB_HOST`, mas só enquanto `ALCATRAZ_GIT_TOKEN_GITLAB` estiver definido (veja [Identidade git e tokens de repositório](#identidade-git-e-tokens-de-repositório)).
 
 O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS-over-HTTPS, para impedir que ferramentas resolvam DNS por fora, além dos métodos `PUT`, `DELETE` e `PATCH` em requisições HTTP puras. Para adicionar um domínio, edite o `squid.conf` e reinicie com `alcatraz stop && alcatraz run`. Não precisa de rebuild, já que a config é montada por bind.
 
