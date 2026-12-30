@@ -49,6 +49,10 @@ type sseChannel struct {
 	nested bool
 }
 
+// maxSSEEvent caps how much of one event is buffered while waiting for its
+// delimiter.
+const maxSSEEvent = 8 << 20
+
 // NewSSEDetokReader wraps a decompressed text/event-stream body so vault tokens
 // the model echoed — even split across SSE deltas — are restored before the
 // AI CLI reads them.
@@ -101,6 +105,14 @@ func (r *sseDetok) process(final bool) {
 	rem := append([]byte(nil), data[consumed:]...)
 	r.in.Reset()
 	r.in.Write(rem)
+
+	// A stream that never sends an event delimiter would grow the buffer
+	// without bound; past the cap, pass the bytes through as they are.
+	if !final && r.in.Len() > maxSSEEvent {
+		r.out.Write(r.flushAll())
+		r.out.Write(r.in.Bytes())
+		r.in.Reset()
+	}
 
 	if final {
 		if r.in.Len() > 0 {

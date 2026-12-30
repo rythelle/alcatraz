@@ -233,3 +233,20 @@ func TestDetokenizeResponse_GzipFixedLengthIsSentAsIdentity(t *testing.T) {
 		t.Fatalf("body %q, length %d", body, resp.ContentLength)
 	}
 }
+
+func TestSSE_UndelimitedStreamIsNotBufferedForever(t *testing.T) {
+	v := NewVault(0)
+	big := strings.Repeat("x", maxSSEEvent+1024)
+	r := v.NewSSEDetokReader(io.NopCloser(io.MultiReader(strings.NewReader(big), blockingReader{})))
+	buf := make([]byte, 1024)
+	n, err := r.Read(buf)
+	if n == 0 || err != nil {
+		t.Fatalf("no output before the delimiter: n=%d err=%v", n, err)
+	}
+}
+
+// blockingReader stands in for a stream that stays open: it fails the test
+// harness quickly instead of blocking forever.
+type blockingReader struct{}
+
+func (blockingReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
