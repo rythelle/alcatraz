@@ -938,6 +938,10 @@ original. As respostas nunca são redigidas.
 | O payload de prompt/conversa enviado ao modelo    | Corpos não-JSON (tarballs do npm, downloads binários)          |
 | Respostas do provedor, só para restaurar tokens do vault | Um valor dividido entre requisições separadas           |
 
+Um corpo JSON de requisição comprimido (`gzip` ou `deflate`) é descomprimido, verificado e
+enviado sem compressão. Qualquer outro encoding (`zstd`, `br`) é recusado com 415, porque o
+Guard não consegue redigir um corpo que não consegue ler.
+
 **Categorias cobertas (cerca de 100 padrões):**
 
 - Chaves de API e tokens: OpenAI, Anthropic, Google, GitHub, Slack, Discord, AWS, Stripe, JWT

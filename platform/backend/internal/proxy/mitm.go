@@ -3,7 +3,9 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -159,7 +161,13 @@ func (p *MITMProxy) handleHTTPS(clientConn net.Conn, reader *bufio.Reader, conne
 		req.URL.Host = host
 		req.RequestURI = ""
 
-		model := p.sanitizeRequest(req, host)
+		model, refuse := p.sanitizeRequest(req, host)
+		if refuse != nil {
+			p.log.Warn().Err(refuse).Str("host", host).Msg("Request refused: body can't be inspected")
+			writeRefusal(tlsConn, refuse)
+			break
+		}
+		preferGzip(req, host)
 
 		resp, err := client.Do(req)
 		if err != nil {
@@ -238,7 +246,11 @@ func (p *MITMProxy) tunnelRaw(clientConn net.Conn, host string) {
 
 func (p *MITMProxy) handleHTTPRequest(clientConn net.Conn, reader *bufio.Reader, req *http.Request) {
 	req.RequestURI = ""
-	p.sanitizeRequest(req, req.Host)
+	if _, refuse := p.sanitizeRequest(req, req.Host); refuse != nil {
+		p.log.Warn().Err(refuse).Str("host", req.Host).Msg("Request refused: body can't be inspected")
+		writeRefusal(clientConn, refuse)
+		return
+	}
 
 	resp, err := p.client.Do(req)
 	if err != nil {
@@ -277,27 +289,51 @@ func isOAuthTokenEndpoint(host, path string) bool {
 	return false
 }
 
+// maxRequestBody caps a decompressed request body (a zip bomb guard).
+const maxRequestBody = 64 << 20
+
 // sanitizeRequest scrubs the request body in place and returns the "model"
 // field observed in it (empty when absent), which feeds token telemetry.
-func (p *MITMProxy) sanitizeRequest(req *http.Request, host string) string {
+// A non-nil error means the body could not be inspected and must not be sent:
+// the caller answers the client with a refusal instead (fail closed).
+func (p *MITMProxy) sanitizeRequest(req *http.Request, host string) (string, error) {
 	if req.Body == nil {
-		return ""
+		return "", nil
 	}
 
 	if isOAuthTokenEndpoint(host, req.URL.Path) {
 		p.log.Debug().Str("host", host).Str("path", req.URL.Path).Msg("OAuth token endpoint — skipping sanitization")
-		return ""
+		return "", nil
 	}
 
 	contentType := req.Header.Get("Content-Type")
 	if !IsJSON(contentType) {
-		return ""
+		return "", nil
 	}
 
-	body, err := io.ReadAll(req.Body)
+	raw, err := io.ReadAll(io.LimitReader(req.Body, maxRequestBody+1))
 	req.Body.Close()
-	if err != nil || len(body) == 0 {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("reading request body: %w", err)
+	}
+	// A compressed body is opaque to the pipeline: it used to be scanned as
+	// binary, match nothing and go upstream intact. Decompress what the
+	// standard library can and forward it as identity; refuse the rest.
+	body, err := decodeRequestBody(raw, req.Header.Get("Content-Encoding"))
+	if err != nil {
+		return "", err
+	}
+	if len(body) > maxRequestBody {
+		return "", fmt.Errorf("request body over %d bytes", maxRequestBody)
+	}
+	if len(body) != len(raw) || req.Header.Get("Content-Encoding") != "" {
+		req.Header.Del("Content-Encoding")
+		req.ContentLength = int64(len(body))
+		req.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
+	}
+	if len(body) == 0 {
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		return "", nil
 	}
 
 	model := ExtractModel(body)
@@ -312,11 +348,68 @@ func (p *MITMProxy) sanitizeRequest(req *http.Request, host string) string {
 		req.Body = io.NopCloser(strings.NewReader(result.Output))
 		req.ContentLength = int64(len(result.Output))
 		req.Header.Set("Content-Length", fmt.Sprintf("%d", len(result.Output)))
-		p.logSanitize(host, result.Detections, originalLen)
+		p.logSanitize(host, req.Method, req.URL.Path, result.Detections, originalLen)
 	} else {
-		req.Body = io.NopCloser(strings.NewReader(string(body)))
+		req.Body = io.NopCloser(bytes.NewReader(body))
 	}
-	return model
+	return model, nil
+}
+
+// decodeRequestBody undoes a request Content-Encoding: gzip and deflate are
+// decompressed, identity passes through, anything else (zstd, br, stacked
+// encodings) is an error, because a body Guard can't read can't be redacted.
+func decodeRequestBody(raw []byte, contentEncoding string) ([]byte, error) {
+	switch ce := strings.ToLower(strings.TrimSpace(contentEncoding)); ce {
+	case "", "identity":
+		return raw, nil
+	case "gzip", "x-gzip":
+		zr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("bad gzip request body: %w", err)
+		}
+		defer zr.Close()
+		return readCapped(zr)
+	case "deflate":
+		// RFC 9110 deflate is zlib-wrapped; some clients send raw deflate.
+		if zr, err := zlib.NewReader(bytes.NewReader(raw)); err == nil {
+			defer zr.Close()
+			return readCapped(zr)
+		}
+		fr := flate.NewReader(bytes.NewReader(raw))
+		defer fr.Close()
+		return readCapped(fr)
+	default:
+		return nil, fmt.Errorf("unsupported request Content-Encoding %q", ce)
+	}
+}
+
+func readCapped(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxRequestBody+1))
+	if err != nil {
+		return nil, fmt.Errorf("decompressing request body: %w", err)
+	}
+	if len(b) > maxRequestBody {
+		return nil, fmt.Errorf("decompressed request body over %d bytes", maxRequestBody)
+	}
+	return b, nil
+}
+
+// writeRefusal answers a request Guard would not forward.
+func writeRefusal(w io.Writer, reason error) {
+	msg := "Alcatraz Guard refused this request: " + reason.Error() + "\n"
+	fmt.Fprintf(w, "HTTP/1.1 415 Unsupported Media Type\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(msg), msg)
+}
+
+// preferGzip narrows Accept-Encoding on AI provider requests to gzip, the
+// only compression the response path can open to restore vault tokens. A br
+// or zstd response would reach the CLI with its tokens still in place.
+func preferGzip(req *http.Request, host string) {
+	if DetectProvider(host) == "unknown" {
+		return
+	}
+	if ae := req.Header.Get("Accept-Encoding"); ae != "" && ae != "gzip" && ae != "identity" {
+		req.Header.Set("Accept-Encoding", "gzip")
+	}
 }
 
 // meterResponse wraps AI-provider response bodies so token usage is recorded
@@ -476,7 +569,7 @@ func newUpstreamClient(upstream string) *http.Client {
 	}
 }
 
-func (p *MITMProxy) logSanitize(host string, detections []Detection, reqSize int) {
+func (p *MITMProxy) logSanitize(host, method, path string, detections []Detection, reqSize int) {
 	if len(detections) == 0 {
 		return
 	}
@@ -503,7 +596,8 @@ func (p *MITMProxy) logSanitize(host string, detections []Detection, reqSize int
 	p.audit.Log(AuditEntry{
 		RequestID:   fmt.Sprintf("req-%d", id),
 		Host:        host,
-		Method:      "POST",
+		Path:        path,
+		Method:      method,
 		Provider:    provider,
 		Detections:  detections,
 		RequestSize: reqSize,

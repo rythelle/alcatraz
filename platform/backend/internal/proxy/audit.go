@@ -47,6 +47,9 @@ func NewAuditLogger(path string, dryRun bool) (*AuditLogger, error) {
 }
 
 func (al *AuditLogger) Log(entry AuditEntry) {
+	if al == nil {
+		return
+	}
 	if entry.Timestamp == "" {
 		entry.Timestamp = time.Now().UTC().Format(time.RFC3339)
 	}

@@ -933,6 +933,10 @@ Responses are never redacted.
 | The prompt/conversation payload sent to the model | Non-JSON bodies (npm tarballs, binary downloads)               |
 | Provider responses, only to restore vault tokens  | A value split across separate requests                         |
 
+A compressed JSON request body (`gzip` or `deflate`) is decompressed, scanned and sent on
+uncompressed. Any other encoding (`zstd`, `br`) is refused with a 415, because a body Guard
+can't read can't be redacted.
+
 **Categories covered (roughly 100 patterns):**
 
 - API keys and tokens: OpenAI, Anthropic, Google, GitHub, Slack, Discord, AWS, Stripe, JWT
