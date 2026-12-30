@@ -18,7 +18,7 @@ You can point it at a project in three ways: drop the code into `./project/`, pa
 
 Everything the container sends out passes through two proxies. First comes **Guard**, a Go MITM proxy that strips secrets from the payload before any AI provider sees them. It does that reversibly: the model only ever gets an opaque token, and the real value is put back on the way home. Then comes **Lighthouse**, a Squid proxy that only lets through domains on an explicit list.
 
-That trio (sandbox, Guard, Lighthouse) is the **core**, and it is always on. Everything else is a module you switch on or off from `.env` or the TUI: a safety net of checkpoints, sessions and stats that ships enabled, plus opt-in extras like [Mega Brain](docs/modules/mega-brain.md) memory, [shakedown](docs/modules/shakedown.md) output compression, [spawn](docs/modules/spawn.md) and [websearch](docs/modules/websearch.md). See [The core, and the modules around it](#the-core-and-the-modules-around-it).
+That trio (sandbox, Guard, Lighthouse) is the **core**, and it is always on. Everything else is a module you switch on or off from `.env` or the TUI: a safety net of checkpoints, sessions and stats that ships enabled, plus opt-in extras like [Mega Brain](docs/modules/mega-brain.md) memory, [shakedown](docs/modules/shakedown.md) output compression, [spawn](docs/modules/spawn.md), [websearch](docs/modules/websearch.md) and [model routing](docs/modules/routing.md). See [The core, and the modules around it](#the-core-and-the-modules-around-it).
 
 ---
 
@@ -57,7 +57,8 @@ conversation), **stats** (token and cost report).
 capability: **[Mega Brain](docs/modules/mega-brain.md)** (per-project memory),
 **[shakedown](docs/modules/shakedown.md)** (command-output compression),
 **[spawn](docs/modules/spawn.md)** (disposable sibling sandboxes),
-**[websearch](docs/modules/websearch.md)** (host-fetched web lookups).
+**[websearch](docs/modules/websearch.md)** (host-fetched web lookups),
+**[routing](docs/modules/routing.md)** (trivial tasks on a small model).
 
 Toggle them from the TUI **Modules** screen, the `alcatraz modules` command, or the
 `.env` module block. All three edit the same source of truth:
@@ -71,6 +72,7 @@ ALCATRAZ_MOD_MEGABRAIN=off      # opt-in
 ALCATRAZ_MOD_SHAKEDOWN=off      # opt-in
 ALCATRAZ_MOD_SPAWN=off          # opt-in
 ALCATRAZ_MOD_WEBSEARCH=off      # opt-in
+ALCATRAZ_MOD_ROUTING=off        # opt-in
 ```
 
 An `ALCATRAZ_MOD_*` set in the environment overrides the `.env` line, which is handy
@@ -93,7 +95,7 @@ alcatraz modules spawn on       # turn one on (writes .env; applies next run)
 - [Credentials](#credentials)
 - [Guard](#guard)
 - [Modules](#the-core-and-the-modules-around-it)
-  - [Mega Brain](docs/modules/mega-brain.md) · [shakedown](docs/modules/shakedown.md) · [spawn](docs/modules/spawn.md) · [websearch](docs/modules/websearch.md)
+  - [Mega Brain](docs/modules/mega-brain.md) · [shakedown](docs/modules/shakedown.md) · [spawn](docs/modules/spawn.md) · [websearch](docs/modules/websearch.md) · [routing](docs/modules/routing.md)
 - [Commands](#commands)
 - [Configuration (.env)](#configuration-env)
 - [Upgrading](#upgrading)
@@ -522,6 +524,11 @@ Each has its own page with the full story:
   exactly one https GET. Every query is validated, checked by Guard, approved by a human
   and logged. Enable with `ALCATRAZ_MOD_WEBSEARCH=on`.
 
+- **[routing](docs/modules/routing.md)** sends trivial tasks (find a file, rename, edit a
+  few lines, run tests) to a small model: a `quick` Haiku subagent for Claude,
+  `codex exec -m <small model>` for Codex. Model names live in `.env`. Enable with
+  `ALCATRAZ_MOD_ROUTING=on`.
+
 Whatever is on, every AI session starts with one short **`alcatraz-instructions`** block:
 the mock values Guard lets through (always), a "say why, and what you rejected" rule for
 non-trivial decisions (always), plus the routing rule and the Mega Brain memory rule when
@@ -748,6 +755,10 @@ Copy `.env.example` to `.env` and adjust it. Docker Compose reads `.env` automat
 | `ALCATRAZ_MOD_SHAKEDOWN` | `off` | Opt-in module: command-output compression (formerly `slim`). See [docs/modules/shakedown.md](docs/modules/shakedown.md). |
 | `ALCATRAZ_MOD_SPAWN` | `off` | Opt-in module: disposable sibling sandboxes. See [docs/modules/spawn.md](docs/modules/spawn.md). |
 | `ALCATRAZ_MOD_WEBSEARCH` | `off` | Opt-in module: web lookups fetched by the host. See [docs/modules/websearch.md](docs/modules/websearch.md). |
+| `ALCATRAZ_MOD_ROUTING` | `off` | Opt-in module: trivial tasks on a small model. See [docs/modules/routing.md](docs/modules/routing.md). |
+| `ALCATRAZ_ROUTING_CLAUDE_SMALL` | `haiku` | routing: model of Claude's `quick` subagent. |
+| `ALCATRAZ_ROUTING_CODEX_SMALL` | (none) | routing: model for `codex exec -m`. Unset means Codex does small tasks itself. |
+| `ALCATRAZ_ROUTING_OPENCODE_SMALL` | (none) | routing: `provider/model` for opencode's `quick` agent. |
 | `ALCATRAZ_SEARCH_PROVIDER` | auto | websearch, host side: `ddg` (keyless), `brave` or `searxng`. |
 | `BRAVE_SEARCH_API_KEY` | (none) | websearch, host side: selects and authenticates the Brave provider. |
 | `ALCATRAZ_SEARXNG_URL` | (none) | websearch, host side: base URL of a SearXNG instance returning JSON. |

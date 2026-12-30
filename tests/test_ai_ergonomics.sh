@@ -25,6 +25,29 @@ if ! (cd "$ROOT/platform/sandbox-helper" && go build -o "$HELPER" . 2>"$TMP/buil
     echo "cannot build alcatraz-helper:"; cat "$TMP/build.log"; exit 1
 fi
 
+# run_init [VAR=value…] — docker-init/alcatraz-init.sh against the throwaway $H.
+run_init() {
+    env -i PATH="$PATH" ALCATRAZ_HOME="$H" ALCATRAZ_ROUTING_DIR="$ROOT/routing" \
+        GIT_CONFIG_NOSYSTEM=1 "$@" bash "$ROOT/docker-init/alcatraz-init.sh" >/dev/null 2>&1
+}
+
+# ── A: routing agents ───────────────────────────────────────────────────────
+suite "alcatraz-init: model routing agents"
+H="$TMP/home-routing"
+mkdir -p "$H"
+run_init ALCATRAZ_MOD_ROUTING=on ALCATRAZ_ROUTING_CLAUDE_SMALL=haiku ALCATRAZ_ROUTING_OPENCODE_SMALL=anthropic/claude-haiku
+check "routing on -> Claude quick agent installed" '[ -f "$H/.claude/agents/quick.md" ]'
+check "Claude agent runs on the configured model" 'grep -q "^model: haiku$" "$H/.claude/agents/quick.md"'
+check "opencode agent installed when a model is given" 'grep -q "^model: anthropic/claude-haiku$" "$H/.config/opencode/agent/quick.md"'
+run_init ALCATRAZ_MOD_ROUTING=off
+check "routing off -> Claude agent removed" '[ ! -e "$H/.claude/agents/quick.md" ]'
+check "routing off -> opencode agent removed" '[ ! -e "$H/.config/opencode/agent/quick.md" ]'
+mkdir -p "$H/.claude/agents"; echo "my own agent" > "$H/.claude/agents/quick.md"
+run_init ALCATRAZ_MOD_ROUTING=on
+check "a user's own quick.md is never overwritten" 'grep -q "my own agent" "$H/.claude/agents/quick.md"'
+run_init ALCATRAZ_MOD_ROUTING=off
+check "…nor removed" '[ -f "$H/.claude/agents/quick.md" ]'
+
 # ── SessionStart adapters ───────────────────────────────────────────────────
 suite "SessionStart: instructions block with and without Mega Brain"
 H="$TMP/home-hook"
@@ -52,6 +75,7 @@ check "MB off: no Mega Brain context, no bridge" '! printf "%s" "$out" | grep -q
 out="$(hook start-claude-codex.sh claude ALCATRAZ_MOD_MEGABRAIN=on ALCATRAZ_MOD_ROUTING=on ALCATRAZ_ROUTING_CLAUDE_SMALL=haiku)"
 check "MB on: Mega Brain context appended for claude" 'printf "%s" "$out" | grep -q "MEGA-BRAIN-CONTEXT context-md --for claude"'
 check "MB on: reinforcement in the block" 'printf "%s" "$out" | grep -q "Your persistent memory IS Mega Brain"'
+check "routing on: Claude told to use the quick agent" 'printf "%s" "$out" | grep -q "subagent_type"'
 check "MB on + claude: native memory bridged" 'grep -q "^bridge-native $H/.claude/projects/.*-proj/memory$" "$H/calls"'
 
 rm -f "$H/calls"

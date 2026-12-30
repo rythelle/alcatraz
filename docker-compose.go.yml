@@ -111,6 +111,10 @@ services:
       # request file, and the host performs one approved https GET on its behalf.
       # See websearch.go for the trust model.
       - ./tools/websearch.sh:/home/alcatraz_runner/.local/bin/websearch:ro
+      # AI ergonomics: boot init (routing agents) and the routing tiers read by
+      # `alcatraz-helper instructions`.
+      - ./docker-init/alcatraz-init.sh:/home/alcatraz_runner/.local/bin/alcatraz-init:ro
+      - ./routing:/etc/alcatraz-routing:ro
       # Mega Brain - command (+ brain alias) and unified hook init
       - ./mega-brain/mega-brain.sh:/home/alcatraz_runner/.local/bin/mega-brain:ro
       - ./mega-brain/mega-brain.sh:/home/alcatraz_runner/.local/bin/brain:ro
@@ -231,6 +235,12 @@ services:
       - ALCATRAZ_MOD_SHAKEDOWN=${ALCATRAZ_MOD_SHAKEDOWN:-off}
       - ALCATRAZ_MOD_SPAWN=${ALCATRAZ_MOD_SPAWN:-off}
       - ALCATRAZ_MOD_WEBSEARCH=${ALCATRAZ_MOD_WEBSEARCH:-off}
+      - ALCATRAZ_MOD_ROUTING=${ALCATRAZ_MOD_ROUTING:-off}
+      # Model routing: small-tier model per CLI (names change often, so they
+      # live in .env). Codex/opencode have no default: unset = no delegation.
+      - ALCATRAZ_ROUTING_CLAUDE_SMALL=${ALCATRAZ_ROUTING_CLAUDE_SMALL:-haiku}
+      - ALCATRAZ_ROUTING_CODEX_SMALL=${ALCATRAZ_ROUTING_CODEX_SMALL:-}
+      - ALCATRAZ_ROUTING_OPENCODE_SMALL=${ALCATRAZ_ROUTING_OPENCODE_SMALL:-}
       # Mega Brain optional prefix grouping (set both to enable)
       - MEGABRAIN_GROUP_PREFIX=${MEGABRAIN_GROUP_PREFIX:-}
       - MEGABRAIN_GROUP_DIR=${MEGABRAIN_GROUP_DIR:-}
@@ -244,7 +254,7 @@ services:
     # SIGTERM to snapshot every project on `docker stop`, and autosaves
     # periodically so a sudden OOM/kill loses at most MEGABRAIN_AUTOSAVE_SECS.
     # Interactive shells are separate `docker compose exec` sessions.
-    command: -c "codex-skills-init 2>/dev/null || true; mega-brain-init 2>/dev/null || true; source /workspace/.alcatraz/init.sh 2>/dev/null || true; mega-brain context 2>/dev/null || true; exec mega-brain supervise"
+    command: -c "codex-skills-init 2>/dev/null || true; alcatraz-init 2>/dev/null || true; mega-brain-init 2>/dev/null || true; source /workspace/.alcatraz/init.sh 2>/dev/null || true; mega-brain context 2>/dev/null || true; exec mega-brain supervise"
     # Give the SIGTERM trap room to finish pause-all before SIGKILL.
     stop_grace_period: 30s
     restart: "no"

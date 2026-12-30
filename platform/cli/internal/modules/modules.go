@@ -57,6 +57,7 @@ var All = []Module{
 	{Key: "shakedown", Title: "Shakedown", Layer: LayerOptin, Default: false, Desc: "Command-output compression (formerly 'slim')"},
 	{Key: "spawn", Title: "Spawn", Layer: LayerOptin, Default: false, Desc: "Disposable sibling sandboxes for exploration"},
 	{Key: "websearch", Title: "Web search", Layer: LayerOptin, Default: false, Desc: "Read-only web lookups fetched by the host, one query at a time"},
+	{Key: "routing", Title: "Model routing", Layer: LayerOptin, Default: false, Desc: "Send trivial tasks (find, rename, small edits) to a small model"},
 }
 
 // Get returns the module with the given key.
