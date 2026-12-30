@@ -3,6 +3,7 @@ package rules
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -109,5 +110,31 @@ func TestMarkersApply_Unclosed(t *testing.T) {
 	}
 	if out != "keep "+DefaultMarkerReplace {
 		t.Errorf("unclosed output = %q", out)
+	}
+}
+
+// A partial read that starts inside a block shows the hidden code followed by
+// an end marker with no start: it must be hidden too.
+func TestMarkersApply_OrphanEnd(t *testing.T) {
+	rs, err := Parse([]byte("markers:\n  enabled: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, count, unclosed := rs.Markers.Apply("SECRET_FORMULA = 42\n# alcatraz:hide-end\nafter")
+	if !unclosed || count != 1 {
+		t.Errorf("orphan end: count=%d unclosed=%v", count, unclosed)
+	}
+	if out != DefaultMarkerReplace+"\nafter" {
+		t.Errorf("orphan end output = %q", out)
+	}
+	// Orphan end, then a full block, then an unclosed start.
+	out, _, _ = rs.Markers.Apply("A1 alcatraz:hide-end x alcatraz:hide-start B2 alcatraz:hide-end y alcatraz:hide-start C3")
+	for _, leak := range []string{"A1", "B2", "C3"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("%s leaked: %q", leak, out)
+		}
+	}
+	if !strings.Contains(out, " x ") || !strings.Contains(out, " y ") {
+		t.Errorf("visible text lost: %q", out)
 	}
 }

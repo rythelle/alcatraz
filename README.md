@@ -398,7 +398,7 @@ INTERNAL_FORMULA = 42 * 1.4423
 result = INTERNAL_FORMULA * input_value
 ```
 
-The block shows up as `[CODE_HIDDEN_BY_ALCATRAZ]` in the prompt sent to the AI provider, but runs normally in the sandbox. **An unclosed start marker fails closed**, meaning everything from the marker to the end of the value gets redacted.
+The block shows up as `[CODE_HIDDEN_BY_ALCATRAZ]` in the prompt sent to the AI provider, but runs normally in the sandbox. **An unclosed start marker fails closed**, meaning everything from the marker to the end of the value gets redacted. So does an end marker with no start before it, which is what a partial read that begins inside the block looks like: everything from the start of the value to that marker is redacted. A search that prints single lines from inside a block (`grep`, for instance) shows no marker at all, so markers can't cover it; use a `redact` rule for values that must never leave.
 
 **4. `mode`, the sensitivity level.**
 

@@ -402,7 +402,7 @@ const INTERNAL_FORMULA = 42 * 1.4423;
 const result = INTERNAL_FORMULA * inputValue;
 ```
 
-O bloco aparece como `[CODE_HIDDEN_BY_ALCATRAZ]` no prompt enviado ao provedor de IA, mas roda normalmente na sandbox. **Um marcador de início não fechado falha fechado**, ou seja, tudo do marcador até o fim do valor é redigido.
+O bloco aparece como `[CODE_HIDDEN_BY_ALCATRAZ]` no prompt enviado ao provedor de IA, mas roda normalmente na sandbox. **Um marcador de início não fechado falha fechado**, ou seja, tudo do marcador até o fim do valor é redigido. O mesmo vale para um marcador de fim sem início antes dele, que é o que aparece numa leitura parcial que começa dentro do bloco: tudo do começo do valor até esse marcador é redigido. Uma busca que imprime linhas soltas de dentro de um bloco (`grep`, por exemplo) não mostra marcador nenhum, então os marcadores não cobrem esse caso; use uma regra `redact` para valores que nunca podem sair.
 
 **4. `mode`, o nível de sensibilidade.**
 

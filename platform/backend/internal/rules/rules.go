@@ -45,9 +45,12 @@ type Markers struct {
 }
 
 // Apply redacts marker blocks in text. It returns the rewritten text, the
-// number of blocks redacted, and whether an unclosed marker was found. An
-// unclosed start marker is fail-closed: everything from the marker to the end
-// of text is redacted (a broken prompt beats leaking half a secret).
+// number of blocks redacted, and whether an unclosed marker was found. Both
+// kinds of half block are fail-closed (a broken prompt beats leaking half a
+// secret): an unclosed start hides everything from it to the end of text, and
+// an end with no start before it (a partial read that began inside the block,
+// e.g. Read with an offset or sed -n) hides everything from the start of text
+// to it.
 func (m Markers) Apply(text string) (string, int, bool) {
 	if !m.Enabled || m.block == nil {
 		return text, 0, false
@@ -58,6 +61,13 @@ func (m Markers) Apply(text string) (string, int, bool) {
 		return m.Replace
 	})
 	unclosed := false
+	// Every end left after the blocks are gone is an orphan, and all of them
+	// sit before any leftover start (a start followed by an end is a block).
+	if idx := strings.LastIndex(out, m.End); idx >= 0 {
+		out = m.Replace + out[idx+len(m.End):]
+		count++
+		unclosed = true
+	}
 	if idx := strings.Index(out, m.Start); idx >= 0 {
 		out = out[:idx] + m.Replace
 		count++
