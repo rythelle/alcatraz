@@ -306,44 +306,75 @@ remove_workspace_alias() {
 }
 
 # ===== WORKSPACE CHECKPOINTS =====
-# Snapshots of the whole workspace stored on a shadow ref inside the project's
-# own git repo. They never touch the user's branches, index or HEAD — so an AI
-# session (any model) can be rolled back even after bash side effects, which
-# Claude's /rewind can't do.
+# Snapshots of the whole workspace, so an AI session (any model) can be rolled
+# back even after bash side effects, which Claude's /rewind can't do.
+#
+# The snapshots live in a host-only shadow repository under
+# ~/.alcatraz/checkpoints/, with the project folder as its work tree. Git is
+# never run against the project's own .git: the sandbox can write that
+# directory, and its config (core.fsmonitor, filter drivers, hooks,
+# core.worktree, core.pager...) would otherwise run commands on the host or
+# point git at host files. The project's branches, index and HEAD are never
+# touched, and the sandbox can't rewrite the snapshots either.
 
 CHECKPOINT_REF="refs/alcatraz/checkpoints"
+CHECKPOINT_HOME="${ALCATRAZ_CHECKPOINT_HOME:-$HOME/.alcatraz/checkpoints}"
 
-ws_git() {
-    git -C "$ALCATRAZ_WORKSPACE" "$@"
+# Shadow git dir for the current workspace (one per absolute path).
+ws_shadow_dir() {
+    local key name
+    key=$(printf '%s' "$ALCATRAZ_WORKSPACE" | sha256sum | cut -c1-16)
+    name=$(basename "$ALCATRAZ_WORKSPACE")
+    printf '%s/%s-%s.git' "$CHECKPOINT_HOME" "${name//[^A-Za-z0-9._-]/_}" "$key"
 }
 
-# 0 = workspace is a git repo and git is available (messages on failure)
+# git against the shadow repo, with no system/global config and every
+# command-running knob pinned off.
+ws_git() {
+    GIT_DIR="$(ws_shadow_dir)" GIT_WORK_TREE="$ALCATRAZ_WORKSPACE" \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    git -C "$ALCATRAZ_WORKSPACE" \
+        -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat \
+        -c core.untrackedCache=false -c gc.auto=0 -c maintenance.auto=false \
+        -c core.quotePath=false "$@"
+}
+
+# Create the shadow repo on first use.
+ws_shadow_init() {
+    local dir
+    dir="$(ws_shadow_dir)"
+    [ -f "$dir/HEAD" ] && return 0
+    mkdir -p "$CHECKPOINT_HOME"
+    chmod 700 "$CHECKPOINT_HOME" 2>/dev/null || true
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        git init -q --bare "$dir" >/dev/null || return 1
+    git --git-dir="$dir" config core.bare false
+    printf '%s\n' "$ALCATRAZ_WORKSPACE" > "$dir/alcatraz-workspace"
+}
+
+# 0 = workspace is a git project and git is available (messages on failure).
+# Only checks that .git exists: git itself is never pointed at it.
 checkpoint_usable() {
     load_workspace
     if ! command -v git &>/dev/null; then
         log_warn "git not found on the host - checkpoints unavailable"
         return 1
     fi
-    if ! ws_git rev-parse --git-dir &>/dev/null; then
+    if [ ! -e "$ALCATRAZ_WORKSPACE/.git" ]; then
         log_warn "Not a git repository: $ALCATRAZ_WORKSPACE (run 'git init' there to enable checkpoints)"
         return 1
     fi
+    ws_shadow_init || { log_error "Could not create the checkpoint store in $CHECKPOINT_HOME"; return 1; }
 }
 
 # Snapshot the workspace (respecting .gitignore) into the shadow ref.
-# Uses a temporary index so the user's staged changes are untouched.
 create_checkpoint() {
     local msg="${1:-manual checkpoint}"
     checkpoint_usable || return 1
 
-    local tmp_index tree parent commit
-    tmp_index="$(mktemp -u)"
-    if ws_git rev-parse -q --verify HEAD >/dev/null; then
-        GIT_INDEX_FILE="$tmp_index" ws_git read-tree HEAD
-    fi
-    GIT_INDEX_FILE="$tmp_index" ws_git add -A
-    tree=$(GIT_INDEX_FILE="$tmp_index" ws_git write-tree)
-    rm -f "$tmp_index"
+    local tree parent commit
+    ws_git add -A || { log_error "Checkpoint failed while reading the workspace"; return 1; }
+    tree=$(ws_git write-tree) || return 1
 
     parent=$(ws_git rev-parse -q --verify "$CHECKPOINT_REF" || true)
     if [ -n "$parent" ] && [ "$(ws_git rev-parse "$parent^{tree}")" = "$tree" ]; then
@@ -369,8 +400,18 @@ list_checkpoints() {
         | nl -w3 -s'. '
 }
 
+# 0 = path (relative to the workspace) has no symlinked parent directory, so
+# deleting it can't reach outside the workspace.
+ws_path_inside() {
+    local rel="$1" parent real root
+    parent="$(dirname "$ALCATRAZ_WORKSPACE/$rel")"
+    real="$(realpath -e "$parent" 2>/dev/null)" || return 1
+    root="$(realpath -e "$ALCATRAZ_WORKSPACE")" || return 1
+    [ "$real" = "$root" ] || [[ "$real" == "$root"/* ]] || return 1
+    [ "$real" = "$(realpath -s "$parent")" ]
+}
+
 # Restore the workspace's files to a checkpoint (1 = latest, or a hash).
-# Only worktree files change - branches, index and git history stay intact.
 # A safety checkpoint of the current state is taken first, so rollback is
 # itself reversible.
 rollback_checkpoint() {
@@ -401,11 +442,18 @@ rollback_checkpoint() {
     # Restore every file recorded in the target snapshot...
     ws_git restore --source="$target" --worktree -- :/
     # ...and delete files that exist now but weren't in it. The safety
-    # checkpoint just captured "now", so its tree is the authoritative list —
-    # untracked-but-not-ignored files included.
-    comm -23 <(ws_git ls-tree -r --name-only "$safety" | sort) \
-             <(ws_git ls-tree -r --name-only "$target" | sort) \
-        | while IFS= read -r f; do rm -f "$ALCATRAZ_WORKSPACE/$f"; done
+    # checkpoint just captured "now", so its tree is the authoritative list -
+    # untracked-but-not-ignored files included. NUL-separated so any file
+    # name round-trips; parents that became symlinks are skipped.
+    comm -z -23 <(ws_git ls-tree -r -z --name-only "$safety" | sort -z) \
+                <(ws_git ls-tree -r -z --name-only "$target" | sort -z) \
+        | while IFS= read -r -d '' f; do
+            if ws_path_inside "$f"; then
+                rm -f -- "$ALCATRAZ_WORKSPACE/$f"
+            else
+                log_warn "Skipped (parent is a link): $f"
+            fi
+        done
 
     log_success "Workspace restored to checkpoint ${target:0:7}"
     log_info "Undo with: ./alcatraz.sh rollback ${safety:0:7}"
@@ -418,7 +466,7 @@ auto_checkpoint() {
     module_enabled checkpoints || return 0
     [ "${ALCATRAZ_AUTO_CHECKPOINT:-1}" = "0" ] && return 0
     command -v git &>/dev/null || return 0
-    git -C "${ALCATRAZ_WORKSPACE:-.}" rev-parse --git-dir &>/dev/null || return 0
+    [ -e "${ALCATRAZ_WORKSPACE:-.}/.git" ] || return 0
     create_checkpoint "$msg" || true
 }
 
@@ -1023,7 +1071,7 @@ ${YELLOW}Main actions:${NC}
   clean                  Remove container and volumes
 
 ${YELLOW}Workspace checkpoints:${NC}
-  checkpoint [msg]   Snapshot the workspace (shadow git ref; auto on run/exec)
+  checkpoint [msg]   Snapshot the workspace (host-only shadow repo; auto on run/exec)
   checkpoints        List checkpoints (1 = most recent)
   rollback [N|HASH]  Restore workspace files to a checkpoint (default: latest)
                      Only files change - branches/index/history are untouched

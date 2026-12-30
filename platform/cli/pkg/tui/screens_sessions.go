@@ -296,8 +296,9 @@ func (a *App) viewSessions() string {
 
 // ── Checkpoints ──
 //
-// A checkpoint is a full snapshot of the workspace stored on a shadow git ref
-// (refs/alcatraz/checkpoints) inside the project's own repo. It never touches
+// A checkpoint is a full snapshot of the workspace stored in a host-only
+// shadow repo (~/.alcatraz/checkpoints/), never in the project's own .git,
+// whose config the sandbox controls. It never touches
 // your branches, index or HEAD, and one is taken automatically on every run/
 // exec — so you can roll the working tree back to any snapshot, even after an
 // AI made changes. Rolling back is itself undoable (a safety snapshot is taken

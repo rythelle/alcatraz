@@ -628,11 +628,14 @@ even reverses **bash side effects** that a chat-level rewind can't touch: a scri
 deleted files, a refactor that went sideways, an overwrite.
 
 **How it stays out of your way.** Every `alcatraz run` and `exec` takes a snapshot
-automatically, respecting `.gitignore`, and stores it on a *shadow git ref*
-(`refs/alcatraz/checkpoints`) inside your project's own repo. It never touches your
-branches, your staged changes, your working index or your commit history. It's a parallel
-timeline only Alcatraz can see. The one requirement is that the project be a git repo, so
-run `git init` if it isn't.
+automatically, respecting `.gitignore`, and stores it in a *shadow repository* on the
+host (`~/.alcatraz/checkpoints/`), outside the project. It never touches your branches,
+your staged changes, your working index or your commit history, and it never runs git
+against your project's `.git`: the sandbox can write that folder, so its config (hooks,
+`core.fsmonitor`, filter drivers) is never trusted on the host. It's a parallel timeline
+only Alcatraz can see, and the sandbox can't rewrite it. The one requirement is that the
+project be a git repo, so run `git init` if it isn't. Snapshots taken before this change
+stayed on `refs/alcatraz/checkpoints` in the project's repo.
 
 **From the TUI**, open **Checkpoints** on the main menu. It lists your snapshots with 1
 being the most recent, you type a number or a hash, and it rolls back right there.

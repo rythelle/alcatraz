@@ -632,11 +632,14 @@ do chat não alcança: um script que apagou arquivos, uma refatoração que desc
 sobrescrita.
 
 **Como ele não atrapalha.** Todo `alcatraz run` e `exec` tira um snapshot automático,
-respeitando o `.gitignore`, e o guarda numa *ref git sombra* (`refs/alcatraz/checkpoints`)
-dentro do próprio repositório do seu projeto. Isso nunca toca nas suas branches, no que
-está staged, no seu índice de trabalho nem no histórico de commits. É uma linha do tempo
-paralela que só o Alcatraz enxerga. O único requisito é o projeto ser um repositório git,
-então rode `git init` se não for.
+respeitando o `.gitignore`, e o guarda num *repositório sombra* no host
+(`~/.alcatraz/checkpoints/`), fora do projeto. Isso nunca toca nas suas branches, no que
+está staged, no seu índice de trabalho nem no histórico de commits, e nunca roda git sobre
+o `.git` do projeto: o sandbox pode escrever nessa pasta, então a config dela (hooks,
+`core.fsmonitor`, filtros) nunca é confiada no host. É uma linha do tempo paralela que só o
+Alcatraz enxerga, e o sandbox não consegue reescrevê-la. O único requisito é o projeto ser
+um repositório git, então rode `git init` se não for. Snapshots tirados antes desta mudança
+ficaram em `refs/alcatraz/checkpoints` no repositório do projeto.
 
 **Pela TUI**, abra **Checkpoints** no menu principal. Ele lista seus snapshots com o 1 sendo
 o mais recente, você digita um número ou um hash, e ele faz o rollback ali mesmo.

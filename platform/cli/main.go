@@ -661,7 +661,7 @@ func sessionsCmd() *cobra.Command {
 
 func checkpointCmd() *cobra.Command {
 	return shellPassthrough("checkpoint [message]",
-		"Snapshot the workspace to a shadow git ref (auto on run/exec)", "checkpoint", 1)
+		"Snapshot the workspace to a host-only shadow repo (auto on run/exec)", "checkpoint", 1)
 }
 
 func checkpointsCmd() *cobra.Command {
