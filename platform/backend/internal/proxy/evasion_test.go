@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -175,5 +177,20 @@ func TestEvasion_SeparatedDigits_SurviveNeighbouringWords(t *testing.T) {
 	res := pipe(t, `{"note":"CPF: 111.444.777-35"}`)
 	if !res.Modified || !strings.Contains(res.Output, "REDACTED_BY_ALCATRAZ") {
 		t.Fatalf("labelled CPF not redacted: %q", res.Output)
+	}
+}
+
+// Hundreds of commit SHAs before an encoded secret used to exhaust the shared
+// candidate budget, so the secret was never decoded.
+func TestAntiEvasion_HashesDoNotStarveTheBudget(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 700; i++ {
+		fmt.Fprintf(&b, "commit %040x\n", uint64(i)*0x9e3779b97f4a7c15+1)
+	}
+	secret := base64.StdEncoding.EncodeToString([]byte("aws key=AKIAIOSFODNN7EXAMPLQ and more"))
+	b.WriteString("note " + secret + "\n")
+	out, _ := applyAntiEvasion(b.String(), nil)
+	if strings.Contains(out, secret) {
+		t.Fatal("base64 secret after many SHAs was not decoded")
 	}
 }

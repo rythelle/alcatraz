@@ -208,21 +208,36 @@ func redactEncoded(text string, depth int, v *Vault) (string, int) {
 		return text, 0
 	}
 	var spans []byteSpan
-	budget := maxCandidates
 
+	// Each scan has two budgets: one for tokens that decode to text (where an
+	// encoded secret lives) and one for tokens that decode to binary (commit
+	// SHAs, lockfile integrity hashes). With a single shared budget, a git log
+	// of a few hundred SHAs before a base64 secret used it all up and the
+	// secret went through unchecked.
 	scan := func(re *regexp.Regexp, pre func(string) bool, decode func(string) ([]byte, bool)) {
+		textBudget, binBudget := maxCandidates, maxCandidates
 		for _, m := range re.FindAllStringIndex(text, -1) {
-			if budget <= 0 {
+			if textBudget <= 0 && binBudget <= 0 {
 				return
 			}
 			tok := text[m[0]:m[1]]
 			if len(tok) > maxTokenLen || (pre != nil && !pre(tok)) {
 				continue
 			}
-			budget--
 			b, ok := decode(tok)
 			if !ok || len(b) < 8 {
 				continue
+			}
+			if mostlyText(b) {
+				if textBudget <= 0 {
+					continue
+				}
+				textBudget--
+			} else {
+				if binBudget <= 0 {
+					continue
+				}
+				binBudget--
 			}
 			if decodedIsSensitive(string(b), depth) {
 				spans = append(spans, byteSpan{m[0], m[1]})
@@ -382,4 +397,19 @@ func spliceRedactions(text string, spans []byteSpan, repl func(orig string) stri
 	}
 	b.WriteString(text[last:])
 	return b.String()
+}
+
+// mostlyText reports whether decoded bytes read as text: valid UTF-8 with at
+// most 1 in 20 bytes a control character other than tab, newline or CR.
+func mostlyText(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	ctl := 0
+	for _, c := range b {
+		if c < 0x20 && c != '\t' && c != '\n' && c != '\r' {
+			ctl++
+		}
+	}
+	return ctl*20 <= len(b)
 }
