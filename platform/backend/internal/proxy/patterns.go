@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"net"
 	"regexp"
+	"strings"
 )
 
 type SensitivePattern struct {
@@ -463,23 +465,25 @@ var SensitivePatterns = []SensitivePattern{
 }
 
 var AIHostPatterns = map[string]string{
-	`.*\.openai\.com`:                         "openai",
-	`openai\.com`:                             "openai",
-	`.*\.chatgpt\.com`:                        "openai",
-	`chatgpt\.com`:                            "openai",
-	`.*\.anthropic\.com`:                      "anthropic",
-	`anthropic\.com`:                          "anthropic",
-	`.*\.generativelanguage\.googleapis\.com`: "google",
-	`generativelanguage\.googleapis\.com`:     "google",
-	`.*\.aistudio\.googleapis\.com`:           "google",
-	`.*\.opencode\.ai`:                        "opencode",
-	`opencode\.ai`:                            "opencode",
-	`.*\.models\.dev`:                         "openrouter",
-	`models\.dev`:                             "openrouter",
-	`.*\.cohere\.ai`:                          "cohere",
-	`cohere\.ai`:                              "cohere",
-	`.*\.mistral\.ai`:                         "mistral",
-	`mistral\.ai`:                             "mistral",
+	`.*\.openai\.com`:    "openai",
+	`openai\.com`:        "openai",
+	`.*\.chatgpt\.com`:   "openai",
+	`chatgpt\.com`:       "openai",
+	`.*\.anthropic\.com`: "anthropic",
+	`anthropic\.com`:     "anthropic",
+	`.*\.generativelanguage\.googleapis\.com`:     "google",
+	`generativelanguage\.googleapis\.com`:         "google",
+	`.*\.aistudio\.googleapis\.com`:               "google",
+	`cloudcode-pa\.googleapis\.com`:               "google",
+	`(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com`: "google",
+	`.*\.opencode\.ai`:                            "opencode",
+	`opencode\.ai`:                                "opencode",
+	`.*\.models\.dev`:                             "openrouter",
+	`models\.dev`:                                 "openrouter",
+	`.*\.cohere\.ai`:                              "cohere",
+	`cohere\.ai`:                                  "cohere",
+	`.*\.mistral\.ai`:                             "mistral",
+	`mistral\.ai`:                                 "mistral",
 }
 
 var compiledAIHosts []aiHostEntry
@@ -492,8 +496,10 @@ type aiHostEntry struct {
 func init() {
 	compiledAIHosts = make([]aiHostEntry, 0, len(AIHostPatterns))
 	for pattern, name := range AIHostPatterns {
+		// Anchored: unanchored, "api.anthropic.com.evil.test" counted as
+		// Anthropic.
 		compiledAIHosts = append(compiledAIHosts, aiHostEntry{
-			re:   regexp.MustCompile(pattern),
+			re:   regexp.MustCompile(`^(?:` + pattern + `)$`),
 			name: name,
 		})
 	}
@@ -504,6 +510,10 @@ func re(pattern string) *regexp.Regexp {
 }
 
 func DetectProvider(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	for _, entry := range compiledAIHosts {
 		if entry.re.MatchString(host) {
 			return entry.name

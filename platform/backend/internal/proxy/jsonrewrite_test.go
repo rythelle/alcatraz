@@ -90,3 +90,30 @@ func TestAllowListMatchesWholeTokensOnly(t *testing.T) {
 		t.Fatalf("exact allowed value was redacted: %s", out)
 	}
 }
+
+func TestDetectProviderIsAnchored(t *testing.T) {
+	cases := map[string]string{
+		"api.anthropic.com":                     "anthropic",
+		"api.anthropic.com:443":                 "anthropic",
+		"API.Anthropic.com.":                    "anthropic",
+		"api.anthropic.com.evil.test":           "unknown",
+		"evilanthropic.com":                     "unknown",
+		"cloudcode-pa.googleapis.com":           "google",
+		"us-central1-aiplatform.googleapis.com": "google",
+		"storage.googleapis.com":                "unknown",
+	}
+	for host, want := range cases {
+		if got := DetectProvider(host); got != want {
+			t.Errorf("DetectProvider(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
+// (?i) patterns match the long s (U+017F) as "s"; the prefilter must not skip
+// them for it.
+func TestPrefilterFoldsLongS(t *testing.T) {
+	out := SanitizeText("paſsword=hunter2hunter2", false).Output
+	if strings.Contains(out, "hunter2hunter2") {
+		t.Fatalf("long-s spelling evaded the prefilter: %q", out)
+	}
+}
