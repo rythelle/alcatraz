@@ -94,3 +94,21 @@ func TestSetInEnvUpdatesAndAppends(t *testing.T) {
 		t.Error("SetInEnv should append and enable megabrain")
 	}
 }
+
+func TestSetInEnvUpdatesTheProcessEnvironment(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ALCATRAZ_MOD_WEBSEARCH", "")
+	Export(root) // websearch defaults off: the process env now says off
+	if Enabled(root, "websearch") {
+		t.Fatal("precondition: websearch should start off")
+	}
+	if err := SetInEnv(root, "websearch", true); err != nil {
+		t.Fatal(err)
+	}
+	if !Enabled(root, "websearch") {
+		t.Fatal("toggle saved to .env but the exported env still says off")
+	}
+	if got := os.Getenv("ALCATRAZ_MOD_WEBSEARCH"); got != "on" {
+		t.Fatalf("ALCATRAZ_MOD_WEBSEARCH = %q", got)
+	}
+}

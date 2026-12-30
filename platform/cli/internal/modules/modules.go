@@ -258,5 +258,12 @@ func SetInEnv(projectRoot, key string, on bool) error {
 		}
 		out += m.EnvVar() + "=" + boolStr(on) + "\n"
 	}
-	return os.WriteFile(envPath, []byte(out), 0644)
+	if err := os.WriteFile(envPath, []byte(out), 0644); err != nil {
+		return err
+	}
+	// Export put the old value in this process's environment at start, and
+	// the environment wins over .env both in Enabled and in compose
+	// interpolation: without this, the next Run or Rebuild from the same TUI
+	// session still saw the old state.
+	return os.Setenv(m.EnvVar(), boolStr(on))
 }
