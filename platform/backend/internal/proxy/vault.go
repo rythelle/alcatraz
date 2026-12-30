@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"io"
 	"regexp"
+	"strings"
 	"sync"
 )
 
@@ -93,6 +94,39 @@ const maxDetokenizeRounds = 8
 // token still in it, so this repeats until the text settles — bounded, so a
 // self-referential mapping cannot spin.
 func (v *Vault) Detokenize(text string) string {
+	return v.detokenize(text, nil)
+}
+
+// DetokenizeEscaped is Detokenize for text that sits inside a JSON string:
+// each restored value is JSON-escaped, so a quote, backslash or newline in it
+// can't break (or add fields to) the surrounding document.
+func (v *Vault) DetokenizeEscaped(text string) string {
+	return v.detokenize(text, jsonEscapeInner)
+}
+
+// DetokenizeJSON restores tokens in a JSON document string by string, each
+// value escaped for its place. A string that is itself a JSON document (tool
+// call arguments) is restored recursively, so its values are escaped twice.
+// It returns an error when doc is not a single JSON value.
+func (v *Vault) DetokenizeJSON(doc string) (string, error) {
+	if v == nil || !vaultTokenRe.MatchString(doc) {
+		return doc, nil
+	}
+	out, _, _, err := rewriteJSONStrings(doc, func(s string) (string, []Detection, bool) {
+		if !vaultTokenRe.MatchString(s) {
+			return s, nil, false
+		}
+		if t := strings.TrimSpace(s); t != "" && (t[0] == '{' || t[0] == '[') {
+			if inner, err := v.DetokenizeJSON(s); err == nil {
+				return inner, nil, true
+			}
+		}
+		return v.Detokenize(s), nil, true
+	})
+	return out, err
+}
+
+func (v *Vault) detokenize(text string, wrap func(string) string) string {
 	if v == nil || !vaultTokenRe.MatchString(text) {
 		return text
 	}
@@ -102,6 +136,9 @@ func (v *Vault) Detokenize(text string) string {
 	for i := 0; i < maxDetokenizeRounds; i++ {
 		out := vaultTokenRe.ReplaceAllStringFunc(text, func(tok string) string {
 			if orig, ok := v.toValue[tok]; ok {
+				if wrap != nil {
+					return wrap(orig)
+				}
 				return orig
 			}
 			return tok
@@ -142,12 +179,20 @@ func (v *Vault) NewDetokReader(src io.ReadCloser) io.ReadCloser {
 	return &detokReader{src: src, vault: v}
 }
 
+// NewJSONDetokReader is NewDetokReader for streamed JSON (NDJSON and the
+// like): restored values are JSON-escaped, since tokens there sit inside
+// strings.
+func (v *Vault) NewJSONDetokReader(src io.ReadCloser) io.ReadCloser {
+	return &detokReader{src: src, vault: v, escape: true}
+}
+
 type detokReader struct {
-	src   io.ReadCloser
-	vault *Vault
-	carry []byte
-	out   bytes.Buffer
-	eof   bool
+	src    io.ReadCloser
+	vault  *Vault
+	escape bool
+	carry  []byte
+	out    bytes.Buffer
+	eof    bool
 }
 
 func (d *detokReader) Read(p []byte) (int, error) {
@@ -156,7 +201,7 @@ func (d *detokReader) Read(p []byte) (int, error) {
 		n, err := d.src.Read(buf)
 		if n > 0 {
 			d.carry = append(d.carry, buf[:n]...)
-			det := []byte(d.vault.Detokenize(string(d.carry)))
+			det := []byte(d.restore(string(d.carry)))
 			if len(det) > vaultKeep {
 				d.out.Write(det[:len(det)-vaultKeep])
 				d.carry = append(d.carry[:0], det[len(det)-vaultKeep:]...)
@@ -166,7 +211,7 @@ func (d *detokReader) Read(p []byte) (int, error) {
 		}
 		if err == io.EOF {
 			d.eof = true
-			d.out.Write([]byte(d.vault.Detokenize(string(d.carry))))
+			d.out.Write([]byte(d.restore(string(d.carry))))
 			d.carry = nil
 		} else if err != nil {
 			if d.out.Len() == 0 {
@@ -182,6 +227,13 @@ func (d *detokReader) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	return 0, nil
+}
+
+func (d *detokReader) restore(s string) string {
+	if d.escape {
+		return d.vault.DetokenizeEscaped(s)
+	}
+	return d.vault.Detokenize(s)
 }
 
 func (d *detokReader) Close() error { return d.src.Close() }

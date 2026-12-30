@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strings"
 )
 
 // SSE-aware detokenization.
@@ -14,30 +15,45 @@ import (
 // event, with JSON/SSE framing in between. A byte regex on the wire never sees
 // the whole token.
 //
-// sseDetok reassembles the model's output text ACROSS events: it pulls the text
-// fragment out of each delta event, feeds it through a text-level detokenizer
-// that holds back only a trailing run that could still become a token, restores
-// any complete token in the assembled text, and re-emits the (possibly shorter
-// or expanded) text in place — keeping every other field and the event framing
-// intact. Held-back text is flushed before a block/message terminator and at
-// EOF, so nothing is ever dropped. Non-text events pass through untouched.
+// sseDetok reassembles each delta stream ACROSS events: it pulls the fragment
+// out of each delta event, feeds it through a text-level detokenizer that holds
+// back only a trailing run that could still become a token, restores any
+// complete token, and re-emits the (possibly shorter or expanded) fragment in
+// place — keeping every other field and the event framing intact.
+//
+// Model text, thinking and tool-call arguments are separate streams
+// ("channels"), each with its own held-back text. Tool-call arguments are a
+// JSON document streamed as a string, so a value restored there is escaped
+// twice: once for the arguments' own JSON, once for the event's. Held-back text
+// is flushed before a block/message terminator and at EOF, so nothing is ever
+// dropped. Any other event that carries a whole token (Gemini's functionCall
+// args, for instance) is restored in place through its JSON.
 type sseDetok struct {
-	src     io.ReadCloser
-	vault   *Vault
-	in      bytes.Buffer // raw bytes not yet split into whole events
-	out     bytes.Buffer // rewritten bytes ready to emit
-	pending string       // assembled text held back (possible partial token)
-	tmplPre []byte       // bytes of the last text event before its text value
-	tmplSuf []byte       // bytes of the last text event after its text value
-	hasTmpl bool
-	eof     bool
+	src      io.ReadCloser
+	vault    *Vault
+	in       bytes.Buffer // raw bytes not yet split into whole events
+	out      bytes.Buffer // rewritten bytes ready to emit
+	channels map[string]*sseChannel
+	order    []string // channel keys in first-seen order, for flushing
+	eof      bool
+}
+
+// sseChannel is one delta stream: its held-back text and the framing of its
+// last event, reused to emit that text on flush.
+type sseChannel struct {
+	pending string
+	tmplPre []byte
+	tmplSuf []byte
+	// nested: fragments are pieces of a JSON document (tool arguments), so a
+	// restored value is JSON-escaped before the event-level escape.
+	nested bool
 }
 
 // NewSSEDetokReader wraps a decompressed text/event-stream body so vault tokens
 // the model echoed — even split across SSE deltas — are restored before the
 // AI CLI reads them.
 func (v *Vault) NewSSEDetokReader(src io.ReadCloser) io.ReadCloser {
-	return &sseDetok{src: src, vault: v}
+	return &sseDetok{src: src, vault: v, channels: map[string]*sseChannel{}}
 }
 
 func (r *sseDetok) Read(p []byte) (int, error) {
@@ -91,68 +107,108 @@ func (r *sseDetok) process(final bool) {
 			r.out.Write(r.handleEvent(r.in.Bytes()))
 			r.in.Reset()
 		}
-		if r.pending != "" {
-			r.out.Write(r.flushPending())
-			r.pending = ""
-		}
+		r.out.Write(r.flushAll())
 	}
 }
 
-// handleEvent rewrites one SSE event (including its trailing delimiter). Text
-// deltas get their text reassembled/detokenized; other events pass through, but
-// a terminator first flushes any held-back text so the block's text is complete.
+// handleEvent rewrites one SSE event (including its trailing delimiter).
+// Deltas get their fragment reassembled/detokenized; a terminator first
+// flushes any held-back text so each block is complete; any other event with
+// a whole token in it is restored through its JSON.
 func (r *sseDetok) handleEvent(ev []byte) []byte {
-	valStart, valEnd, ok := findTextValue(ev)
+	d, ok := findDelta(ev)
 	if !ok {
-		if r.pending != "" && isTerminator(ev) {
-			flushed := r.flushPending()
-			r.pending = ""
-			return append(flushed, ev...)
+		var prefix []byte
+		if isTerminator(ev) {
+			prefix = r.flushAll()
 		}
-		return append([]byte(nil), ev...)
+		if vaultTokenRe.Match(ev) {
+			ev = r.vault.detokenizeEventData(ev)
+		}
+		return append(prefix, ev...)
 	}
 
-	frag := jsonUnescapeInner(string(ev[valStart:valEnd]))
-	safe := r.pushText(frag)
+	ch := r.channels[d.key]
+	if ch == nil {
+		ch = &sseChannel{nested: d.nested}
+		r.channels[d.key] = ch
+		r.order = append(r.order, d.key)
+	}
+	frag := jsonUnescapeInner(string(ev[d.start:d.end]))
+	safe := r.push(ch, frag)
 
-	r.tmplPre = append(r.tmplPre[:0], ev[:valStart]...)
-	r.tmplSuf = append(r.tmplSuf[:0], ev[valEnd:]...)
-	r.hasTmpl = true
+	ch.tmplPre = append(ch.tmplPre[:0], ev[:d.start]...)
+	ch.tmplSuf = append(ch.tmplSuf[:0], ev[d.end:]...)
 
 	newEsc := jsonEscapeInner(safe)
-	out := make([]byte, 0, valStart+len(newEsc)+len(ev)-valEnd)
-	out = append(out, ev[:valStart]...)
+	out := make([]byte, 0, d.start+len(newEsc)+len(ev)-d.end)
+	out = append(out, ev[:d.start]...)
 	out = append(out, newEsc...)
-	out = append(out, ev[valEnd:]...)
+	out = append(out, ev[d.end:]...)
 	return out
 }
 
-// pushText appends a fragment, restores complete tokens in the assembled text,
+func (r *sseDetok) restore(ch *sseChannel, s string) string {
+	if ch.nested {
+		return r.vault.DetokenizeEscaped(s)
+	}
+	return r.vault.Detokenize(s)
+}
+
+// push appends a fragment, restores complete tokens in the assembled text,
 // and returns the part safe to emit now, holding back a suffix that could still
-// grow into a token.
-func (r *sseDetok) pushText(frag string) string {
-	r.pending += frag
-	det := r.vault.Detokenize(r.pending)
+// grow into a token. Tokens hold no characters JSON escapes, so the suffix
+// check works on nested fragments too.
+func (r *sseDetok) push(ch *sseChannel, frag string) string {
+	ch.pending += frag
+	det := r.restore(ch, ch.pending)
 	keep := incompleteTokenSuffix(det)
 	safe := det[:len(det)-keep]
-	r.pending = det[len(det)-keep:]
+	ch.pending = det[len(det)-keep:]
 	return safe
 }
 
-// flushPending emits the held-back text as a synthetic copy of the last text
-// event (same framing/fields, replaced text). Falls back to raw bytes if no
-// text event was seen yet (cannot happen when pending is non-empty).
-func (r *sseDetok) flushPending() []byte {
-	det := r.vault.Detokenize(r.pending)
-	if !r.hasTmpl {
-		return []byte(det)
+// flushAll emits every channel's held-back text as a synthetic copy of that
+// channel's last event (same framing/fields, replaced text).
+func (r *sseDetok) flushAll() []byte {
+	var out []byte
+	for _, key := range r.order {
+		ch := r.channels[key]
+		if ch.pending == "" {
+			continue
+		}
+		esc := jsonEscapeInner(r.restore(ch, ch.pending))
+		ch.pending = ""
+		out = append(out, ch.tmplPre...)
+		out = append(out, esc...)
+		out = append(out, ch.tmplSuf...)
 	}
-	esc := jsonEscapeInner(det)
-	out := make([]byte, 0, len(r.tmplPre)+len(esc)+len(r.tmplSuf))
-	out = append(out, r.tmplPre...)
-	out = append(out, esc...)
-	out = append(out, r.tmplSuf...)
 	return out
+}
+
+// detokenizeEventData restores whole tokens in the data lines of one event.
+// A JSON payload is rewritten string by string, so a restored value is escaped
+// for wherever it sits, nested JSON included; anything else is restored as is.
+func (v *Vault) detokenizeEventData(ev []byte) []byte {
+	lines := bytes.SplitAfter(ev, []byte("\n"))
+	for i, line := range lines {
+		body := bytes.TrimRight(line, "\r\n")
+		eol := line[len(body):]
+		if !bytes.HasPrefix(body, []byte("data:")) || !vaultTokenRe.Match(body) {
+			continue
+		}
+		payload := body[len("data:"):]
+		lead := ""
+		if bytes.HasPrefix(payload, []byte(" ")) {
+			lead, payload = " ", payload[1:]
+		}
+		restored, err := v.DetokenizeJSON(string(payload))
+		if err != nil {
+			restored = v.Detokenize(string(payload))
+		}
+		lines[i] = []byte("data:" + lead + restored + string(eol))
+	}
+	return bytes.Join(lines, nil)
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -175,32 +231,119 @@ func nextEventBoundary(b []byte) (int, bool) {
 	return 0, false
 }
 
-// findTextValue locates the model-text JSON string inside a delta event and
-// returns the byte span of its (still-escaped) contents. It keys off a
-// provider-specific discriminator so it never rewrites a non-text field.
-func findTextValue(ev []byte) (start, end int, ok bool) {
-	switch {
-	case bytes.Contains(ev, []byte("text_delta")): // Anthropic content_block_delta
-		return jsonStringSpan(ev, `"text":"`)
-	case bytes.Contains(ev, []byte("output_text.delta")): // OpenAI Responses API
-		return jsonStringSpan(ev, `"delta":"`)
-	case bytes.Contains(ev, []byte(`"choices"`)): // OpenAI Chat Completions
-		return jsonStringSpan(ev, `"content":"`)
-	case bytes.Contains(ev, []byte(`"parts"`)): // Gemini
-		return jsonStringSpan(ev, `"text":"`)
-	}
-	return 0, 0, false
+// sseDelta is the streamed fragment inside one delta event.
+type sseDelta struct {
+	start, end int    // span of the still-escaped string contents
+	key        string // channel the fragment belongs to
+	nested     bool   // fragment is part of a JSON document (tool arguments)
 }
 
-// jsonStringSpan finds key (which must end at the opening quote of the value)
-// and returns the span of the JSON-escaped string contents that follow, up to
-// the matching unescaped closing quote.
+// findDelta locates the streamed fragment of a delta event. It keys off a
+// provider-specific discriminator, matched with its quotes so text inside a
+// string (where quotes are escaped) can't fake it, and never rewrites any
+// other field.
+func findDelta(ev []byte) (sseDelta, bool) {
+	type kind struct {
+		typ, field, channel string
+		nested              bool
+	}
+	// Anthropic content_block_delta, then OpenAI Responses API events.
+	for _, k := range []kind{
+		{"input_json_delta", "partial_json", "a:tool", true},
+		{"thinking_delta", "thinking", "a:think", false},
+		{"text_delta", "text", "a:text", false},
+		{"response.function_call_arguments.delta", "delta", "o:args", true},
+		{"response.output_text.delta", "delta", "o:text", false},
+		{"response.reasoning_summary_text.delta", "delta", "o:reason", false},
+		{"response.reasoning_text.delta", "delta", "o:reason", false},
+	} {
+		if !hasJSONPair(ev, "type", k.typ) {
+			continue
+		}
+		s, e, ok := jsonStringSpan(ev, k.field)
+		if !ok {
+			return sseDelta{}, false
+		}
+		id := jsonScalar(ev, "index")
+		if k.channel[0] == 'o' {
+			id = jsonScalar(ev, "item_id") + "/" + jsonScalar(ev, "output_index")
+		}
+		return sseDelta{s, e, k.channel + ":" + id, k.nested}, true
+	}
+	switch {
+	case bytes.Contains(ev, []byte(`"choices"`)): // OpenAI Chat Completions
+		if i := bytes.Index(ev, []byte(`"tool_calls"`)); i >= 0 {
+			if s, e, ok := jsonStringSpan(ev[i:], "arguments"); ok {
+				return sseDelta{i + s, i + e, "c:tool:" + jsonScalar(ev[i:], "index"), true}, true
+			}
+			return sseDelta{}, false
+		}
+		if s, e, ok := jsonStringSpan(ev, "content"); ok {
+			return sseDelta{s, e, "c:text", false}, true
+		}
+	case bytes.Contains(ev, []byte(`"parts"`)): // Gemini
+		if s, e, ok := jsonStringSpan(ev, "text"); ok {
+			return sseDelta{s, e, "g:text", false}, true
+		}
+	}
+	return sseDelta{}, false
+}
+
+// findTextValue returns the span of an event's streamed fragment.
+func findTextValue(ev []byte) (start, end int, ok bool) {
+	d, ok := findDelta(ev)
+	return d.start, d.end, ok
+}
+
+// jsonKeyValue returns the index just past `"key"`, optional spaces, a colon
+// and optional spaces, i.e. the first byte of the value; -1 when absent.
+func jsonKeyValue(ev []byte, key string) int {
+	pat := []byte(`"` + key + `"`)
+	from := 0
+	for {
+		i := bytes.Index(ev[from:], pat)
+		if i < 0 {
+			return -1
+		}
+		j := from + i + len(pat)
+		for j < len(ev) && (ev[j] == ' ' || ev[j] == '\t') {
+			j++
+		}
+		if j < len(ev) && ev[j] == ':' {
+			j++
+			for j < len(ev) && (ev[j] == ' ' || ev[j] == '\t') {
+				j++
+			}
+			return j
+		}
+		from = from + i + 1
+	}
+}
+
+// hasJSONPair reports whether ev holds "key": "value" exactly.
+func hasJSONPair(ev []byte, key, value string) bool {
+	from := 0
+	for {
+		j := jsonKeyValue(ev[from:], key)
+		if j < 0 {
+			return false
+		}
+		j += from
+		if bytes.HasPrefix(ev[j:], []byte(`"`+value+`"`)) {
+			return true
+		}
+		from = j
+	}
+}
+
+// jsonStringSpan finds key and returns the span of the JSON-escaped string
+// contents of its value, up to the matching unescaped closing quote.
 func jsonStringSpan(ev []byte, key string) (start, end int, ok bool) {
-	i := bytes.Index(ev, []byte(key))
-	if i < 0 {
+	j := jsonKeyValue(ev, key)
+	if j < 0 || j >= len(ev) || ev[j] != '"' {
 		return 0, 0, false
 	}
-	j := i + len(key)
+	j++
 	for k := j; k < len(ev); k++ {
 		if ev[k] == '\\' {
 			k++
@@ -213,6 +356,26 @@ func jsonStringSpan(ev []byte, key string) (start, end int, ok bool) {
 	return 0, 0, false
 }
 
+// jsonScalar returns the raw text of key's number or string value ("" when
+// absent), used only to tell channels apart.
+func jsonScalar(ev []byte, key string) string {
+	j := jsonKeyValue(ev, key)
+	if j < 0 {
+		return ""
+	}
+	if j < len(ev) && ev[j] == '"' {
+		if s, e, ok := jsonStringSpan(ev, key); ok {
+			return string(ev[s:e])
+		}
+		return ""
+	}
+	k := j
+	for k < len(ev) && strings.IndexByte("0123456789-", ev[k]) >= 0 {
+		k++
+	}
+	return string(ev[j:k])
+}
+
 // isTerminator reports whether an event ends a content block or the message, at
 // which point held-back text must be flushed.
 func isTerminator(ev []byte) bool {
@@ -220,7 +383,9 @@ func isTerminator(ev []byte) bool {
 		bytes.Contains(ev, []byte("message_stop")) ||
 		bytes.Contains(ev, []byte("[DONE]")) ||
 		bytes.Contains(ev, []byte(`"finish_reason":"`)) ||
-		bytes.Contains(ev, []byte("finishReason"))
+		bytes.Contains(ev, []byte("finishReason")) ||
+		bytes.Contains(ev, []byte(".done\"")) ||
+		bytes.Contains(ev, []byte("response.completed"))
 }
 
 // incompleteTokenSuffix returns the length of the longest suffix of s that is a

@@ -492,7 +492,7 @@ func (p *MITMProxy) detokenizeResponse(resp *http.Response, host string) {
 			}
 			data = d
 		}
-		out := p.vault.Detokenize(string(data))
+		out := restoreBody(p.vault, string(data), resp.Header.Get("Content-Type"))
 		if gzipped {
 			resp.Header.Del("Content-Encoding")
 		}
@@ -507,7 +507,25 @@ func (p *MITMProxy) detokenizeResponse(resp *http.Response, host string) {
 	if !ok {
 		return
 	}
+	if IsJSON(resp.Header.Get("Content-Type")) {
+		resp.Body = p.vault.NewJSONDetokReader(src)
+		return
+	}
 	resp.Body = p.vault.NewDetokReader(src)
+}
+
+// restoreBody restores vault tokens in a buffered response. In JSON each value
+// is escaped for its place (raw insertion of a value holding a quote or a
+// newline broke the document, or could add fields to it); other bodies get
+// the values as they are.
+func restoreBody(v *Vault, body, contentType string) string {
+	if !IsJSON(contentType) {
+		return v.Detokenize(body)
+	}
+	if out, err := v.DetokenizeJSON(body); err == nil {
+		return out
+	}
+	return v.DetokenizeEscaped(body)
 }
 
 // plaintextBody returns a reader over the (decompressed) response body, dropping
