@@ -632,8 +632,17 @@ func (a *App) resolveRunPath(path string) string {
 // and confirm first. If the project is already mounted (active workspace or a
 // PROJECT_PATHS entry), we skip the restart entirely.
 func (a *App) doRun(path string) tea.Cmd {
+	typed := path
 	path = a.resolveRunPath(path)
 	if _, err := os.Stat(path); err != nil {
+		if typed != "" {
+			// Most likely a typo: don't create and mount an empty folder.
+			a.OutputTitle = "▶  Run"
+			a.Screen = ScreenOutput
+			return func() tea.Msg {
+				return CmdDoneMsg{Err: fmt.Errorf("%q is not a saved alias or an existing directory", typed)}
+			}
+		}
 		os.MkdirAll(path, 0755)
 	}
 	absPath, _ := filepath.Abs(path)
@@ -732,7 +741,8 @@ func (a *App) runSpawn(agent, task string) tea.Cmd {
 	if err != nil || self == "" {
 		self = os.Args[0]
 	}
-	cmd := exec.Command(self, "spawn", "-a", agent, task)
+	// "--" so a task starting with "-" is the task, not a flag.
+	cmd := exec.Command(self, "spawn", "-a", agent, "--", task)
 	cmd.Env = os.Environ()
 	if a.ProjectRoot != "" {
 		cmd.Env = append(cmd.Env, "ALCATRAZ_ROOT="+a.ProjectRoot)

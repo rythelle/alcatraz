@@ -258,6 +258,12 @@ func runCmd() *cobra.Command {
 			}
 
 			if _, err := os.Stat(path); err != nil {
+				// A name the user typed that is neither an alias nor a folder
+				// is most likely a typo: creating it would mount an empty
+				// directory and save it as an alias.
+				if len(args) > 0 {
+					return fmt.Errorf("%q is not a saved alias or an existing directory", args[0])
+				}
 				os.MkdirAll(path, 0755)
 			}
 
