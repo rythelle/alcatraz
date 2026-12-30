@@ -69,6 +69,12 @@ func (m Markers) Apply(text string) (string, int, bool) {
 // RuleSet is an immutable, compiled snapshot of a rules file. A nil *RuleSet is
 // valid and means "no user rules" — built-in patterns still apply.
 type RuleSet struct {
+	// MockAllow are literals from the mock pack and projects' mocks.yml. Unlike
+	// Allow (the host-only rules file) they come from files the sandbox can
+	// write, so they only match as a whole token: never as part of a longer
+	// word, number or address.
+	MockAllow []string
+
 	Custom  []CustomRule
 	Allow   []string
 	Markers Markers

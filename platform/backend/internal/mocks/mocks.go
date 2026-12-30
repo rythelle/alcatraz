@@ -1,0 +1,203 @@
+// Package mocks supplies the Guard's always-allowed mock literals: the built-in
+// pack of publicly documented test data (pack.yml, embedded) plus every
+// mounted project's committed .alcatraz/mocks.yml.
+//
+// The proxy cannot tell which project a request belongs to, so the allowlist
+// is the union of all projects. Values are exact literals only — never
+// regex: a regex allow would open a predictable bypass.
+//
+// Project files live inside repositories the sandbox can write to, so their
+// values are untrusted: Load keeps only those the caller's accept function
+// vouches for (the proxy accepts a value only when the Guard would redact that
+// exact value on its own — see proxy.AcceptProjectMock). Without that, a
+// one-character "mock" such as "-" would switch redaction off for every
+// request.
+//
+// Everything here fails safe: a missing or invalid project file, or a
+// rejected value, only drops values, which means more redaction, never less.
+package mocks
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog"
+	"gopkg.in/yaml.v3"
+)
+
+//go:embed pack.yml
+var packYAML []byte
+
+// DefaultProjectsDir is where the compose override mounts each project
+// read-only inside the Guard container: <dir>/<name>/.alcatraz/mocks.yml.
+const DefaultProjectsDir = "/etc/alcatraz-projects"
+
+// PollInterval is how often project files are re-checked. Polling (rather
+// than fsnotify) because the .alcatraz directories may not exist yet when the
+// Guard starts, and a watch cannot be placed on a missing directory.
+const PollInterval = 2 * time.Second
+
+type file struct {
+	Mocks map[string][]string `yaml:"mocks"`
+}
+
+// Parse reads a mocks file into type -> values.
+func Parse(data []byte) (map[string][]string, error) {
+	var f file
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(f.Mocks))
+	for typ, vals := range f.Mocks {
+		for _, v := range vals {
+			if v = strings.TrimSpace(v); v != "" {
+				out[typ] = append(out[typ], v)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Pack returns the built-in pack. It is embedded and covered by tests, so a
+// parse failure is a build bug.
+func Pack() map[string][]string {
+	m, err := Parse(packYAML)
+	if err != nil {
+		panic(fmt.Sprintf("mocks: embedded pack.yml is invalid: %v", err))
+	}
+	return m
+}
+
+// Flatten returns the distinct values of one or more sets, longest first: a
+// short literal must never be swapped out of the middle of a longer one
+// before the longer one gets its chance.
+func Flatten(sets ...map[string][]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range sets {
+		for _, vals := range s {
+			for _, v := range vals {
+				if !seen[v] {
+					seen[v] = true
+					out = append(out, v)
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+// ProjectFiles lists <dir>/*/.alcatraz/mocks.yml, sorted.
+func ProjectFiles(dir string) []string {
+	m, _ := filepath.Glob(filepath.Join(dir, "*", ".alcatraz", "mocks.yml"))
+	sort.Strings(m)
+	return m
+}
+
+// Accept decides whether a value from a project file may join the allowlist.
+// A nil Accept rejects every project value (only the built-in pack applies).
+type Accept func(value string) bool
+
+// Load computes the effective allow values: the pack plus every value of a
+// readable, valid project file that accept vouches for. Errors (unreadable
+// file, bad YAML, rejected values) are returned per file for logging; they
+// never stop the others from loading.
+func Load(dir string, accept Accept) ([]string, map[string]error) {
+	sets := []map[string][]string{Pack()}
+	errs := map[string]error{}
+	for _, p := range ProjectFiles(dir) {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			errs[p] = err
+			continue
+		}
+		m, err := Parse(data)
+		if err != nil {
+			errs[p] = err
+			continue
+		}
+		kept, rejected := filter(m, accept)
+		if len(rejected) > 0 {
+			errs[p] = fmt.Errorf("%d value(s) ignored, the Guard would not redact them on their own "+
+				"(too short, or not a complete card/CPF/CNPJ/e-mail/phone/key): %s",
+				len(rejected), strings.Join(rejected, ", "))
+		}
+		sets = append(sets, kept)
+	}
+	return Flatten(sets...), errs
+}
+
+// filter splits a project set into the values accept vouches for and the
+// rest. Rejected values are quoted and clipped for the log, since a file may
+// hold anything.
+func filter(m map[string][]string, accept Accept) (map[string][]string, []string) {
+	kept := make(map[string][]string, len(m))
+	var rejected []string
+	for typ, vals := range m {
+		for _, v := range vals {
+			if accept != nil && accept(v) {
+				kept[typ] = append(kept[typ], v)
+				continue
+			}
+			if r := []rune(v); len(r) > 24 {
+				v = string(r[:24]) + "…"
+			}
+			rejected = append(rejected, fmt.Sprintf("%q", v))
+		}
+	}
+	sort.Strings(rejected)
+	return kept, rejected
+}
+
+// fingerprint changes whenever a project file appears, disappears or is
+// rewritten.
+func fingerprint(dir string) string {
+	var b strings.Builder
+	for _, p := range ProjectFiles(dir) {
+		if st, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, "%s|%d|%d\n", p, st.Size(), st.ModTime().UnixNano())
+		}
+	}
+	return b.String()
+}
+
+// Watch delivers the values to apply now, then again whenever a project file
+// changes, until ctx is cancelled. Callers that must not serve a request
+// before the pack is in place call Load once themselves before starting it.
+func Watch(ctx context.Context, dir string, interval time.Duration, accept Accept, log zerolog.Logger, apply func([]string)) {
+	load := func() string {
+		fp := fingerprint(dir)
+		vals, errs := Load(dir, accept)
+		for p, err := range errs {
+			log.Warn().Err(err).Str("file", p).Msg("mocks: project file skipped (its values stay redacted)")
+		}
+		apply(vals)
+		log.Info().Int("values", len(vals)).Int("projects", len(ProjectFiles(dir))).Msg("mocks loaded")
+		return fp
+	}
+	last := load()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if fp := fingerprint(dir); fp != last {
+				last = load()
+			}
+		}
+	}
+}

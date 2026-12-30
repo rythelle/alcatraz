@@ -12,6 +12,7 @@ type Config struct {
 	AuditLogPath   string
 	StatsLogPath   string
 	GuardRulesPath string
+	MocksDir       string
 	DryRun         bool
 }
 
@@ -29,6 +30,7 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("AUDIT_LOG_PATH", "/var/log/alcatraz/audit.log")
 	viper.SetDefault("STATS_LOG_PATH", "/var/log/alcatraz/stats.jsonl")
 	viper.SetDefault("GUARD_RULES_PATH", "/etc/alcatraz/guard-rules.yml")
+	viper.SetDefault("MOCKS_PROJECTS_DIR", "/etc/alcatraz-projects")
 	viper.SetDefault("DRY_RUN", false)
 
 	_ = viper.ReadInConfig()
@@ -39,6 +41,7 @@ func LoadConfig() (*Config, error) {
 		AuditLogPath:   viper.GetString("AUDIT_LOG_PATH"),
 		StatsLogPath:   viper.GetString("STATS_LOG_PATH"),
 		GuardRulesPath: viper.GetString("GUARD_RULES_PATH"),
+		MocksDir:       viper.GetString("MOCKS_PROJECTS_DIR"),
 		DryRun:         viper.GetBool("DRY_RUN"),
 	}, nil
 }

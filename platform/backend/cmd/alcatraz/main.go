@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/alcatraz/alcatraz/internal/mocks"
 	"github.com/alcatraz/alcatraz/internal/proxy"
 	"github.com/alcatraz/alcatraz/internal/rules"
 	"github.com/alcatraz/alcatraz/internal/shared"
@@ -56,6 +57,7 @@ func main() {
 		AuditLogPath: cfg.AuditLogPath,
 		StatsLogPath: cfg.StatsLogPath,
 		RulesPath:    cfg.GuardRulesPath,
+		MocksDir:     cfg.MocksDir,
 		DryRun:       cfg.DryRun,
 	}, log)
 	if err != nil {
@@ -86,7 +88,9 @@ func runCheck(cfg *shared.Config) int {
 		fmt.Fprintf(os.Stderr, "guard rules invalid: %v\n", err)
 		return 1
 	}
-	result := proxy.SanitizeJSONWithRules(string(input), rs, false)
+	// Same allowlist as live traffic: rules file + mock pack + projects' mocks.yml.
+	mockVals, _ := mocks.Load(cfg.MocksDir, proxy.AcceptProjectMock)
+	result := proxy.SanitizeJSONWithRules(string(input), rules.WithExtraAllow(rs, mockVals), false)
 	fmt.Print(result.Output)
 	return 0
 }

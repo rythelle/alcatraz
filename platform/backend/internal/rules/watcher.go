@@ -29,7 +29,13 @@ type Status struct {
 type Watcher struct {
 	path    string
 	log     zerolog.Logger
-	current atomic.Pointer[RuleSet]
+	current atomic.Pointer[RuleSet] // base + extra allow, what requests use
+
+	// base is the rules file as parsed; extraAllow are literals merged into
+	// its allowlist (the mock pack and projects' mocks.yml). Both are only
+	// touched under mu, and every change recomposes current.
+	base       *RuleSet
+	extraAllow []string
 
 	mu         sync.Mutex
 	lastReload time.Time
@@ -47,6 +53,7 @@ func NewWatcher(path string, log zerolog.Logger) *Watcher {
 		rs = &RuleSet{}
 		w.lastError = err.Error()
 	}
+	w.base = rs
 	w.current.Store(rs)
 	w.lastReload = time.Now()
 	log.Info().Str("path", path).Int("rules", rs.RuleCount()).Bool("strict", rs.Strict).Msg("guard rules loaded")
@@ -126,8 +133,51 @@ func (w *Watcher) reload() {
 		w.log.Error().Err(err).Str("path", w.path).Msg("rules_reload_failed — keeping last valid rule set")
 		return
 	}
-	w.current.Store(rs)
+	w.base = rs
+	w.current.Store(compose(rs, w.extraAllow))
 	w.lastReload = time.Now()
 	w.lastError = ""
 	w.log.Info().Str("path", w.path).Int("rules", rs.RuleCount()).Bool("strict", rs.Strict).Msg("rules_reloaded")
+}
+
+// SetExtraAllow replaces the literals merged into the allowlist on top of the
+// rules file (the mock pack plus projects' mocks.yml) and publishes the
+// recomposed set. Safe to call concurrently with Current and reloads.
+func (w *Watcher) SetExtraAllow(vals []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.extraAllow = append([]string(nil), vals...)
+	w.current.Store(compose(w.base, w.extraAllow))
+}
+
+// compose returns base with extra as its MockAllow list (deduplicated, minus
+// values the rules file already allows). Extra values are whole-token
+// matches only, see RuleSet.MockAllow. base itself is never mutated, since a
+// RuleSet is an immutable snapshot other goroutines may hold.
+func compose(base *RuleSet, extra []string) *RuleSet {
+	if base == nil {
+		base = &RuleSet{}
+	}
+	if len(extra) == 0 {
+		return base
+	}
+	out := *base
+	seen := make(map[string]bool, len(base.Allow)+len(extra))
+	for _, a := range base.Allow {
+		seen[a] = true
+	}
+	out.MockAllow = make([]string, 0, len(extra))
+	for _, a := range extra {
+		if a != "" && !seen[a] {
+			seen[a] = true
+			out.MockAllow = append(out.MockAllow, a)
+		}
+	}
+	return &out
+}
+
+// WithExtraAllow is compose for one-shot callers (the -check CLI path) that
+// have no Watcher.
+func WithExtraAllow(base *RuleSet, extra []string) *RuleSet {
+	return compose(base, extra)
 }

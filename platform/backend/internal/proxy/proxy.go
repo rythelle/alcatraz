@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/alcatraz/alcatraz/internal/mocks"
 	"github.com/alcatraz/alcatraz/internal/rules"
 	"github.com/rs/zerolog"
 )
@@ -18,6 +19,8 @@ type Proxy struct {
 	rules *rules.Watcher
 	vault *Vault
 	log   zerolog.Logger
+
+	mocksDir string
 }
 
 // vaultEnabled reports whether reversible tokenization is on. It defaults to ON
@@ -40,6 +43,7 @@ type ProxyConfig struct {
 	AuditLogPath string
 	StatsLogPath string
 	RulesPath    string
+	MocksDir     string // one read-only mount per project, each may hold .alcatraz/mocks.yml; empty = mocks.DefaultProjectsDir
 	DryRun       bool
 }
 
@@ -62,7 +66,17 @@ func NewProxy(cfg ProxyConfig, log zerolog.Logger) (*Proxy, error) {
 		stats = nil
 	}
 
+	if cfg.MocksDir == "" {
+		cfg.MocksDir = mocks.DefaultProjectsDir
+	}
 	rulesWatcher := rules.NewWatcher(cfg.RulesPath, log)
+	// Mock literals are allowlisted before the first request is served; Start
+	// keeps them fresh as projects edit their .alcatraz/mocks.yml.
+	mockVals, mockErrs := mocks.Load(cfg.MocksDir, AcceptProjectMock)
+	for f, err := range mockErrs {
+		log.Warn().Err(err).Str("file", f).Msg("mocks: project values skipped (they stay redacted)")
+	}
+	rulesWatcher.SetExtraAllow(mockVals)
 
 	var vault *Vault
 	if vaultEnabled() {
@@ -80,6 +94,8 @@ func NewProxy(cfg ProxyConfig, log zerolog.Logger) (*Proxy, error) {
 		rules: rulesWatcher,
 		vault: vault,
 		log:   log,
+
+		mocksDir: cfg.MocksDir,
 	}, nil
 }
 
@@ -90,6 +106,7 @@ func (p *Proxy) Start(ctx context.Context) error {
 			p.log.Error().Err(err).Msg("guard rules watcher stopped")
 		}
 	}()
+	go mocks.Watch(ctx, p.mocksDir, mocks.PollInterval, AcceptProjectMock, p.log, p.rules.SetExtraAllow)
 	return p.mitm.Start(ctx)
 }
 

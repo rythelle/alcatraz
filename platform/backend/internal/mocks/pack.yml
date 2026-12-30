@@ -1,0 +1,53 @@
+# Alcatraz built-in mock pack — values that are ALWAYS allowlisted by the Guard.
+#
+# Every value here is publicly documented as fictitious/test data, so letting it
+# through costs no protection. AIs are told (via the alcatraz-instructions
+# block) to use ONLY these — plus each project's .alcatraz/mocks.yml — in
+# mocks, fixtures and tests, instead of inventing realistic values the Guard
+# would redact.
+#
+# Exact literals only, never regex: a regex allow would open a predictable
+# bypass. Keep the format below (a `mocks:` map of type -> list of quoted
+# strings): the sandbox helper parses it with a small dependency-free reader.
+#
+# This file is mirrored in platform/sandbox-helper/mockpack/pack.yml (go:embed
+# cannot reach across modules); a test fails when the two drift apart.
+mocks:
+  card:
+    - "4111111111111111"      # Visa — brand test card
+    - "4111 1111 1111 1111"
+    - "4012888888881881"      # Visa
+    - "5555555555554444"      # Mastercard
+    - "5555 5555 5555 4444"
+    - "5105105105105100"      # Mastercard
+    - "2223003122003222"      # Mastercard 2-series
+    - "378282246310005"       # American Express
+    - "371449635398431"       # American Express
+    - "6011111111111117"      # Discover
+    - "3566002020360505"      # JCB
+  cpf:
+    - "111.444.777-35"        # widely published example, checksum-valid
+    - "11144477735"
+    - "529.982.247-25"
+    - "52998224725"
+    - "123.456.789-09"
+    - "12345678909"
+  cnpj:
+    - "11.222.333/0001-81"    # widely published example, checksum-valid
+    - "11222333000181"
+  email:
+    - "user@example.com"      # RFC 2606 reserved domains
+    - "test@example.com"
+    - "admin@example.com"
+    - "john.doe@example.com"
+    - "jane.doe@example.org"
+    - "qa@example.test"
+  phone:
+    - "+1 555-0100"           # NANP 555-0100..0199 is reserved for fiction
+    - "+1 555-0199"
+    - "(11) 90000-0000"
+    - "+55 11 90000-0000"
+  key:
+    - "sk-test-ALCATRAZ-MOCK-0000000000000000000000000000"
+    - "sk_test_ALCATRAZMOCK000000000000000000"
+    - "AKIAIOSFODNN7EXAMPLE"  # AWS documentation example key id

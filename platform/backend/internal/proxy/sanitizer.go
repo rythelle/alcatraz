@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/alcatraz/alcatraz/internal/rules"
 )
@@ -42,6 +44,96 @@ var dynamicRefRe = regexp.MustCompile(`\{\{resolve:(?:[^{}]|\$\{[^{}]*\})*\}\}`)
 func placeholder(kind string, i int) string {
 	return fmt.Sprintf("\x00ALCZ$%s$%d$\x00", kind, i)
 }
+
+// replaceWholeToken replaces each occurrence of lit in text that stands
+// alone, and reports how many it replaced. An occurrence is glued (and left
+// for the detectors) when the character next to it is a letter, digit or
+// underscore, or a joiner (. - @ / +) followed by one: "x.lit", "lit.evil.net"
+// and "123.lit" all continue a longer address, number or key, while
+// "lit." at the end of a sentence does not. The placeholders of step ① start
+// and end with NUL, so a literal next to one still stands alone.
+func replaceWholeToken(text, lit, repl string) (string, int) {
+	var b strings.Builder
+	n, rest := 0, text
+	for {
+		i := strings.Index(rest, lit)
+		if i < 0 {
+			break
+		}
+		if gluedBefore(rest[:i]) || gluedAfter(rest[i+len(lit):]) {
+			_, size := utf8.DecodeRuneInString(rest[i:])
+			b.WriteString(rest[:i+size])
+			rest = rest[i+size:]
+			continue
+		}
+		b.WriteString(rest[:i])
+		b.WriteString(repl)
+		rest = rest[i+len(lit):]
+		n++
+	}
+	if n == 0 {
+		return text, 0
+	}
+	b.WriteString(rest)
+	return b.String(), n
+}
+
+func gluedBefore(s string) bool {
+	r, size := utf8.DecodeLastRuneInString(s)
+	if size == 0 {
+		return false
+	}
+	if isWordRune(r) {
+		return true
+	}
+	if !isJoiner(r) {
+		return false
+	}
+	r2, size2 := utf8.DecodeLastRuneInString(s[:len(s)-size])
+	return size2 > 0 && isWordRune(r2)
+}
+
+func gluedAfter(s string) bool {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
+		return false
+	}
+	if isWordRune(r) {
+		return true
+	}
+	if !isJoiner(r) {
+		return false
+	}
+	r2, size2 := utf8.DecodeRuneInString(s[size:])
+	return size2 > 0 && isWordRune(r2)
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func isJoiner(r rune) bool {
+	return strings.ContainsRune(".-@/+", r)
+}
+
+// AcceptProjectMock reports whether a value from a project's mocks.yml may be
+// allowlisted: only when the Guard, in strict mode and with no user rules,
+// would redact that exact value on its own and as one piece. (Strict, so
+// that bare e-mails count: that is the mode where a mock e-mail matters.) That admits a complete card, CPF,
+// CNPJ, e-mail, phone or key, and refuses fragments ("-", "@", "sk-ant-"),
+// context words a detector keys on ("password=", "Bearer") and anything else
+// whose allowance would unmask more than itself.
+func AcceptProjectMock(v string) bool {
+	if strings.TrimSpace(v) != v || len(v) < 6 {
+		return false
+	}
+	out, dets, _ := sanitizePipeline(v, strictOnly, nil, false)
+	return len(dets) == 1 && dets[0].Count == 1 && wholeMarker.MatchString(out)
+}
+
+var strictOnly = &rules.RuleSet{Strict: true}
+
+var wholeMarker = regexp.MustCompile(`^\[REDACTED_BY_ALCATRAZ_[A-Z0-9_]+\]$`)
 
 // applyPattern replaces every valid match of sp in text with its replacement,
 // honoring an optional structural validator. It returns the (possibly)
@@ -254,6 +346,23 @@ func sanitizePipeline(text string, rs *rules.RuleSet, v *Vault, dryRun bool) (st
 			}
 			tok := placeholder("ALLOW", i)
 			text = strings.ReplaceAll(text, lit, tok)
+			if restore == nil {
+				restore = make(map[string]string)
+			}
+			restore[tok] = lit
+		}
+		// Mock literals come from files the sandbox can write: whole tokens
+		// only, so a listed value never unmasks part of a longer one.
+		for i, lit := range rs.MockAllow {
+			if lit == "" || !strings.Contains(text, lit) {
+				continue
+			}
+			tok := placeholder("MOCK", i)
+			out, n := replaceWholeToken(text, lit, tok)
+			if n == 0 {
+				continue
+			}
+			text = out
 			if restore == nil {
 				restore = make(map[string]string)
 			}

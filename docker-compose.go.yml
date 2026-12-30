@@ -50,6 +50,9 @@ services:
       - AUDIT_LOG_PATH=/var/log/alcatraz/audit.log
       - STATS_LOG_PATH=/var/log/alcatraz/stats.jsonl
       - GUARD_RULES_PATH=/etc/alcatraz/guard-rules.yml
+      # One read-only mount per project (added by the generated override);
+      # each project's .alcatraz/mocks.yml joins the allowlist, hot-reloaded.
+      - MOCKS_PROJECTS_DIR=/etc/alcatraz-projects
       - DRY_RUN=false
       # Reversible tokenization (default on). Redactions become opaque tokens
       # restored on the response path: the model never sees the value, but when

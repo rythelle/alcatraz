@@ -207,7 +207,7 @@ func (c *Compose) exec(args ...string) *exec.Cmd {
 // extraPaths come from PROJECT_PATHS. Removes the file when there are no paths.
 func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error {
 	seen := map[string]bool{}
-	var volumes []string
+	var volumes, guardVolumes []string
 
 	add := func(p string) {
 		if p == "" {
@@ -219,6 +219,11 @@ func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error
 		}
 		seen[name] = true
 		volumes = append(volumes, fmt.Sprintf("      - %s:/workspace/projects/%s:rw", p, name))
+		// The Guard reads each project's committed .alcatraz/mocks.yml (the
+		// mock-data allowlist). Read-only, and the whole project rather than
+		// just .alcatraz: binding a directory that does not exist yet would
+		// make Docker create it, root-owned, inside the user's repo.
+		guardVolumes = append(guardVolumes, fmt.Sprintf("      - %s:/etc/alcatraz-projects/%s:ro", p, name))
 	}
 
 	add(activePath)
@@ -238,6 +243,8 @@ func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error
 		"    volumes:",
 	}
 	lines = append(lines, volumes...)
+	lines = append(lines, "  guard:", "    volumes:")
+	lines = append(lines, guardVolumes...)
 	return os.WriteFile(c.OverrideFile, []byte(strings.Join(lines, "\n")+"\n"), 0644)
 }
 

@@ -603,6 +603,7 @@ generate_projects_override() {
 
     local count=0
     local alcatraz_volumes=()
+    local guard_volumes=()
     local seen_names=()
 
     _already_seen() {
@@ -621,6 +622,10 @@ generate_projects_override() {
         _already_seen "$name" && return
         seen_names+=("$name")
         alcatraz_volumes+=("      - ${p}:/workspace/projects/${name}:rw")
+        # Guard reads each project's .alcatraz/mocks.yml (mock allowlist).
+        # Whole project, read-only: binding a missing .alcatraz would make
+        # Docker create it root-owned inside the repo.
+        guard_volumes+=("      - ${p}:/etc/alcatraz-projects/${name}:ro")
         count=$((count + 1))
     }
 
@@ -654,6 +659,9 @@ generate_projects_override() {
         echo "  alcatraz:"
         echo "    volumes:"
         for v in "${alcatraz_volumes[@]}"; do echo "$v"; done
+        echo "  guard:"
+        echo "    volumes:"
+        for v in "${guard_volumes[@]}"; do echo "$v"; done
     } > "$override"
 }
 
