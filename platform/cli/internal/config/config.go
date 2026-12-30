@@ -23,16 +23,26 @@ func NewState(projectRoot string) *State {
 
 // GetWorkspace returns the saved workspace path.
 func (s *State) GetWorkspace() string {
+	if ws, ok := s.SavedWorkspace(); ok {
+		return ws
+	}
+	return filepath.Join(s.ProjectRoot, "project")
+}
+
+// SavedWorkspace returns the workspace recorded in the state file, without
+// GetWorkspace's ./project default.
+func (s *State) SavedWorkspace() (string, bool) {
 	data, err := os.ReadFile(s.StateFile)
 	if err != nil {
-		return filepath.Join(s.ProjectRoot, "project")
+		return "", false
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "ALCATRAZ_WORKSPACE=") {
-			return strings.TrimPrefix(line, "ALCATRAZ_WORKSPACE=")
+			ws := strings.TrimPrefix(line, "ALCATRAZ_WORKSPACE=")
+			return ws, ws != ""
 		}
 	}
-	return filepath.Join(s.ProjectRoot, "project")
+	return "", false
 }
 
 // SetWorkspace saves the workspace path.

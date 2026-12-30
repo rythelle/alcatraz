@@ -265,7 +265,9 @@ func condense(line string) string {
 func currentProject(flag string) (string, error) {
 	p := flag
 	if p == "" {
-		p = state.GetWorkspace()
+		// Not GetWorkspace: it never returns "" (it defaults to ./project),
+		// which made the current-directory fallback below unreachable.
+		p, _ = state.SavedWorkspace()
 	}
 	if p == "" {
 		wd, err := os.Getwd()
@@ -374,7 +376,9 @@ func guardMocksCmd() *cobra.Command {
 						}
 						vals = masked
 					}
-					fmt.Printf("  %-6s %s\n", t+":", strings.Join(vals, ", "))
+					// Project mocks.yml files are sandbox-writable: no
+					// escape sequences into the host terminal.
+					fmt.Printf("  %-6s %s\n", t+":", stripControl(strings.Join(vals, ", "), false))
 				}
 				fmt.Println()
 			}
