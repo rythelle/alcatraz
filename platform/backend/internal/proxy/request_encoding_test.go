@@ -6,6 +6,7 @@ import (
 	"compress/zlib"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -96,5 +97,28 @@ func TestPreferGzipOnlyForProviders(t *testing.T) {
 	preferGzip(req2, "registry.npmjs.org")
 	if got := req2.Header.Get("Accept-Encoding"); got != "br" {
 		t.Fatalf("non-provider Accept-Encoding changed to %q", got)
+	}
+}
+
+func TestWithoutURLDropsTheQuery(t *testing.T) {
+	err := withoutURL(&url.Error{Op: "Post", URL: "https://x.googleapis.com/v1?key=AIzaSECRET", Err: io.ErrUnexpectedEOF})
+	if strings.Contains(err.Error(), "AIza") {
+		t.Fatalf("URL kept in error: %v", err)
+	}
+}
+
+func TestLeafCertificatesAreCached(t *testing.T) {
+	ca, err := NewCA(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := ca.GenerateCertForHost("api.anthropic.com:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := ca.GenerateCertForHost("api.anthropic.com")
+	c, _ := ca.GenerateCertForHost("api.openai.com")
+	if a != b || a == c || a.Leaf.DNSNames[0] != "api.anthropic.com" {
+		t.Fatal("leaf certificate cache keyed wrong")
 	}
 }

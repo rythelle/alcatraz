@@ -8,6 +8,7 @@ import (
 	"compress/zlib"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -171,7 +172,7 @@ func (p *MITMProxy) handleHTTPS(clientConn net.Conn, reader *bufio.Reader, conne
 
 		resp, err := client.Do(req)
 		if err != nil {
-			p.log.Error().Err(err).Str("host", host).Msg("Upstream HTTPS request failed")
+			p.log.Error().Err(withoutURL(err)).Str("host", host).Msg("Upstream HTTPS request failed")
 			fmt.Fprintf(tlsConn, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 			break
 		}
@@ -254,7 +255,7 @@ func (p *MITMProxy) handleHTTPRequest(clientConn net.Conn, reader *bufio.Reader,
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		p.log.Error().Err(err).Str("host", req.Host).Msg("Upstream HTTP request failed")
+		p.log.Error().Err(withoutURL(err)).Str("host", req.Host).Msg("Upstream HTTP request failed")
 		fmt.Fprintf(clientConn, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		return
 	}
@@ -397,6 +398,16 @@ func readCapped(r io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("decompressed request body over %d bytes", maxRequestBody)
 	}
 	return b, nil
+}
+
+// withoutURL drops the request URL from a client error before it is logged:
+// a query string can carry a key (?key=AIza...).
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	return err
 }
 
 // writeRefusal answers a request Guard would not forward.

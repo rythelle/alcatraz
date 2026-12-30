@@ -23,9 +23,13 @@ type CA struct {
 	certPEM  []byte
 	keyPEM   []byte
 	tlsCert  tls.Certificate
-	once     sync.Once
 	certPath string
 	keyPath  string
+
+	// leaf certificates per host, reused until an hour before they expire
+	// instead of minting a new key on every CONNECT.
+	leafMu sync.Mutex
+	leaves map[string]*tls.Certificate
 }
 
 func NewCA(certDir string) (*CA, error) {
@@ -68,8 +72,12 @@ func (ca *CA) load() error {
 		return fmt.Errorf("parse cert: %w", err)
 	}
 
+	key, ok := tlsCert.PrivateKey.(*ecdsa.PrivateKey)
+	if !ok {
+		return fmt.Errorf("CA key in %s is not ECDSA; delete the CA files to regenerate", ca.keyPath)
+	}
 	ca.cert = cert
-	ca.privKey = tlsCert.PrivateKey.(*ecdsa.PrivateKey)
+	ca.privKey = key
 	ca.certPEM = certPEM
 	ca.keyPEM = keyPEM
 	ca.tlsCert = tlsCert
@@ -142,18 +150,30 @@ func (ca *CA) generate() error {
 	return nil
 }
 
-func (ca *CA) GetTLSConfig() *tls.Config {
-	return &tls.Config{
-		Certificates: []tls.Certificate{ca.tlsCert},
-		MinVersion:   tls.VersionTLS12,
-	}
-}
-
+// GenerateCertForHost returns a leaf certificate for host signed by the CA,
+// cached per host.
 func (ca *CA) GenerateCertForHost(host string) (*tls.Certificate, error) {
 	// Strip port if present — DNSNames must be bare hostnames for TLS verification.
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
+	ca.leafMu.Lock()
+	defer ca.leafMu.Unlock()
+	if c, ok := ca.leaves[host]; ok && time.Until(c.Leaf.NotAfter) > time.Hour {
+		return c, nil
+	}
+	c, err := ca.mintLeaf(host)
+	if err != nil {
+		return nil, err
+	}
+	if ca.leaves == nil || len(ca.leaves) > 4096 {
+		ca.leaves = make(map[string]*tls.Certificate)
+	}
+	ca.leaves[host] = c
+	return c, nil
+}
+
+func (ca *CA) mintLeaf(host string) (*tls.Certificate, error) {
 
 	serialNumber, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
@@ -192,6 +212,11 @@ func (ca *CA) GenerateCertForHost(host string) (*tls.Certificate, error) {
 	tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		return nil, fmt.Errorf("keypair: %w", err)
+	}
+	if tlsCert.Leaf == nil {
+		if tlsCert.Leaf, err = x509.ParseCertificate(tlsCert.Certificate[0]); err != nil {
+			return nil, fmt.Errorf("parse leaf: %w", err)
+		}
 	}
 
 	return &tlsCert, nil
