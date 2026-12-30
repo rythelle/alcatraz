@@ -655,31 +655,54 @@ generate_projects_override() {
     local guard_volumes=()
     local seen_names=()
 
-    _already_seen() {
-        local n="$1" s
-        for s in "${seen_names[@]}"; do [ "$s" = "$n" ] && return 0; done
-        return 1
+    local seen_paths=()
+
+    # JSON-quoted string (valid YAML): a path with ':' or YAML syntax can't
+    # break or extend the file.
+    _yq() {
+        local s="$1"
+        s="${s//\\/\\\\}"
+        s="${s//\"/\\\"}"
+        printf '"%s"' "$s"
+    }
+
+    _bind() {
+        printf '      - type: bind\n        source: %s\n        target: %s\n        read_only: %s' \
+            "$(_yq "$1")" "$(_yq "$2")" "$3"
     }
 
     _add_path() {
         local p="$1"
-        [ -z "$p" ] && return
+        [ -z "$p" ] && return 0
         p="$(realpath "$p" 2>/dev/null || readlink -f "$p" 2>/dev/null || echo "$p")"
-        [ ! -d "$p" ] && return
-        local name
+        [ ! -d "$p" ] && return 0
+        if [[ "$p" == *$'\n'* ]]; then
+            log_error "Project path contains a newline, skipped: $(printf '%q' "$p")"
+            return 0
+        fi
+        local name i
         name="$(basename "$p")"
-        _already_seen "$name" && return
+        for i in "${!seen_names[@]}"; do
+            if [ "${seen_names[$i]}" = "$name" ]; then
+                [ "${seen_paths[$i]}" = "$p" ] && return 0
+                # Both would mount at /workspace/projects/<name>; silently
+                # keeping one hid the other (and its mocks.yml).
+                log_error "Two projects share the folder name '$name': ${seen_paths[$i]} and $p — rename one or drop it from PROJECT_PATHS"
+                return 1
+            fi
+        done
         seen_names+=("$name")
-        alcatraz_volumes+=("      - ${p}:/workspace/projects/${name}:rw")
+        seen_paths+=("$p")
+        alcatraz_volumes+=("$(_bind "$p" "/workspace/projects/$name" false)")
         # Guard reads each project's .alcatraz/mocks.yml (mock allowlist).
         # Whole project, read-only: binding a missing .alcatraz would make
         # Docker create it root-owned inside the repo.
-        guard_volumes+=("      - ${p}:/etc/alcatraz-projects/${name}:ro")
+        guard_volumes+=("$(_bind "$p" "/etc/alcatraz-projects/$name" true)")
         count=$((count + 1))
     }
 
     # Active workspace goes in first
-    _add_path "${ALCATRAZ_WORKSPACE:-}"
+    _add_path "${ALCATRAZ_WORKSPACE:-}" || return 1
 
     # Extra paths from PROJECT_PATHS
     local paths="${PROJECT_PATHS:-}"
@@ -693,7 +716,7 @@ generate_projects_override() {
             p="${raw_path#"${raw_path%%[![:space:]]*}"}"
             p="${p%"${p##*[![:space:]]}"}"
             [ -z "$p" ] && continue
-            _add_path "$p"
+            _add_path "$p" || return 1
         done
     fi
 

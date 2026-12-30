@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -168,15 +169,45 @@ func (c *Compose) IsRunning(service string) bool {
 	return strings.Contains(s, "running") || strings.Contains(s, " up ")
 }
 
-// PathMounted reports whether dir exists inside the running alcatraz container
-// (i.e. the project is already bind-mounted at /workspace/projects/<name>).
-// Used to skip a needless restart when switching to a project that is already
-// mounted — with PROJECT_PATHS multi-mount, that's the common case.
-func (c *Compose) PathMounted(dir string) bool {
-	if dir == "" || dir == "/workspace" {
+// ProjectMounted reports whether the running alcatraz container has absPath
+// itself bind-mounted at /workspace/projects/<name>. Used to skip a needless
+// restart when switching to a project that is already mounted — with
+// PROJECT_PATHS multi-mount, that's the common case. It compares the host
+// source, not just the folder name: another project with the same name
+// mounted there would otherwise send the user (and the AI) into the wrong
+// repository.
+func (c *Compose) ProjectMounted(absPath string) bool {
+	if absPath == "" {
 		return true
 	}
-	return c.ExecRaw("alcatraz", "test", "-d", dir).Run() == nil
+	out, err := exec.Command("docker", "inspect", "-f",
+		`{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}`, "alcatraz").Output()
+	if err != nil {
+		return false
+	}
+	return mountedFrom(string(out), "/workspace/projects/"+filepath.Base(absPath), absPath)
+}
+
+// mountedFrom reports whether inspect output (destination TAB source per line)
+// mounts want at dest.
+func mountedFrom(inspect, dest, want string) bool {
+	for _, line := range strings.Split(inspect, "\n") {
+		d, src, ok := strings.Cut(line, "\t")
+		if ok && d == dest {
+			return samePath(src, want)
+		}
+	}
+	return false
+}
+
+func samePath(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // PauseAll asks Mega Brain to snapshot every mounted project before the
@@ -206,29 +237,40 @@ func (c *Compose) exec(args ...string) *exec.Cmd {
 // under /workspace/projects/<name>. activePath is the current workspace;
 // extraPaths come from PROJECT_PATHS. Removes the file when there are no paths.
 func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error {
-	seen := map[string]bool{}
+	seen := map[string]string{} // mount name -> host path
 	var volumes, guardVolumes []string
 
-	add := func(p string) {
+	add := func(p string) error {
 		if p == "" {
-			return
+			return nil
 		}
+		p = filepath.Clean(p)
 		name := filepath.Base(p)
-		if seen[name] {
-			return
+		if prev, ok := seen[name]; ok {
+			if samePath(prev, p) {
+				return nil
+			}
+			// Both would mount at /workspace/projects/<name>; silently
+			// keeping one hid the other (and its mocks.yml) without a word.
+			return fmt.Errorf("two projects share the folder name %q: %s and %s — rename one or drop it from PROJECT_PATHS", name, prev, p)
 		}
-		seen[name] = true
-		volumes = append(volumes, fmt.Sprintf("      - %s:/workspace/projects/%s:rw", p, name))
+		seen[name] = p
+		volumes = append(volumes, bindVolume(p, "/workspace/projects/"+name, false))
 		// The Guard reads each project's committed .alcatraz/mocks.yml (the
 		// mock-data allowlist). Read-only, and the whole project rather than
 		// just .alcatraz: binding a directory that does not exist yet would
 		// make Docker create it, root-owned, inside the user's repo.
-		guardVolumes = append(guardVolumes, fmt.Sprintf("      - %s:/etc/alcatraz-projects/%s:ro", p, name))
+		guardVolumes = append(guardVolumes, bindVolume(p, "/etc/alcatraz-projects/"+name, true))
+		return nil
 	}
 
-	add(activePath)
+	if err := add(activePath); err != nil {
+		return err
+	}
 	for _, p := range extraPaths {
-		add(p)
+		if err := add(p); err != nil {
+			return err
+		}
 	}
 
 	if len(volumes) == 0 {
@@ -246,6 +288,15 @@ func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error
 	lines = append(lines, "  guard:", "    volumes:")
 	lines = append(lines, guardVolumes...)
 	return os.WriteFile(c.OverrideFile, []byte(strings.Join(lines, "\n")+"\n"), 0644)
+}
+
+// bindVolume renders one bind mount in long syntax with JSON-quoted paths (JSON
+// strings are valid YAML), so a path holding ':' or other YAML syntax can't
+// break or extend the file.
+func bindVolume(source, target string, readOnly bool) string {
+	src, _ := json.Marshal(source)
+	dst, _ := json.Marshal(target)
+	return fmt.Sprintf("      - type: bind\n        source: %s\n        target: %s\n        read_only: %t", src, dst, readOnly)
 }
 
 // EnsureContextDir ensures the AI_CONTEXT_PATH directory exists.

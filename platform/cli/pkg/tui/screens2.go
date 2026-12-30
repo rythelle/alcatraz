@@ -85,8 +85,7 @@ func (a *App) handleWorkspacesKeys(msg tea.KeyMsg) (bool, tea.Cmd) {
 			// container. With PROJECT_PATHS multi-mount most projects are already
 			// mounted at /workspace/projects/<name>, so we just open a shell there
 			// — no restart, other shell sessions stay alive.
-			workdir := "/workspace/projects/" + filepath.Base(entry.Path)
-			needsRestart := !a.Compose.IsRunning("alcatraz") || !a.Compose.PathMounted(workdir)
+			needsRestart := !a.Compose.IsRunning("alcatraz") || !a.Compose.ProjectMounted(entry.Path)
 			return true, a.ensureRunningImpl(a.doShellQuit(entry.Path), needsRestart)
 		}
 		return true, nil

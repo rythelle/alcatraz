@@ -438,16 +438,6 @@ func execCmd() *cobra.Command {
 	}
 }
 
-// workspaceMounted reports whether workdir exists inside the running alcatraz
-// container. Used to detect a state/container mismatch: the saved workspace
-// says one project, but the running container was started without it mounted.
-func workspaceMounted(workdir string) bool {
-	if workdir == "" || workdir == "/workspace" {
-		return true
-	}
-	return compose.ExecRaw("alcatraz", "test", "-d", workdir).Run() == nil
-}
-
 // startWithWorkspace regenerates the compose override so absPath is mounted at
 // /workspace/projects/<name> and (re)starts the containers. A running container
 // cannot gain a new bind mount, so mounting a project always requires a restart.
@@ -509,7 +499,7 @@ func shellCmd() *cobra.Command {
 			// project isn't mounted in the running one (e.g. the workspace was
 			// switched via the TUI without a restart). Otherwise reuse the running
 			// container so other active shell sessions survive.
-			if running := compose.IsRunning("alcatraz"); !running || !workspaceMounted(workdir) {
+			if running := compose.IsRunning("alcatraz"); !running || !compose.ProjectMounted(absPath) {
 				if running {
 					fmt.Printf("⚠  Restarting to mount %s — other active shell sessions will close.\n", filepath.Base(absPath))
 				}
@@ -556,7 +546,7 @@ func shellRunCmd() *cobra.Command {
 			if absPath != "" {
 				workdir = "/workspace/projects/" + filepath.Base(absPath)
 			}
-			if running := compose.IsRunning("alcatraz"); !running || !workspaceMounted(workdir) {
+			if running := compose.IsRunning("alcatraz"); !running || !compose.ProjectMounted(absPath) {
 				if err := startWithWorkspace(absPath); err != nil {
 					return err
 				}

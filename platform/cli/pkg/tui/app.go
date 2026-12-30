@@ -638,9 +638,8 @@ func (a *App) doRun(path string) tea.Cmd {
 	}
 	absPath, _ := filepath.Abs(path)
 	name := filepath.Base(absPath)
-	workdir := "/workspace/projects/" + name
 
-	needsRestart := a.Compose.IsRunning("alcatraz") && !a.Compose.PathMounted(workdir)
+	needsRestart := a.Compose.IsRunning("alcatraz") && !a.Compose.ProjectMounted(absPath)
 	if needsRestart {
 		a.ConfirmTitle = "Restart containers to mount this project?"
 		a.ConfirmText = fmt.Sprintf(
