@@ -90,20 +90,42 @@ test_network() {
     echo ""
     echo -e "${YELLOW}=== NETWORK TESTS ===${NC}"
     
-    # Cannot resolve DNS
-    if ! run_test "DNS resolution" "nslookup google.com"; then
-        test_pass "DNS blocked (expected)"
+    # Every probe below uses a tool the image really ships (glibc, node, curl),
+    # so a PASS means the network refused, not that a binary was missing.
+
+    # Cannot resolve external names (glibc, then node's own resolver, which
+    # asks the nameserver in /etc/resolv.conf directly)
+    if ! run_test "DNS via glibc" "timeout 10 getent hosts example.com"; then
+        test_pass "DNS blocked via glibc (expected)"
     else
-        test_fail "DNS working (security failure!)"
+        test_fail "External DNS resolves via glibc (security failure!)"
     fi
-    
-    # Cannot ping
-    if ! run_test "External ping" "ping -c 1 8.8.8.8"; then
-        test_pass "Ping blocked (expected)"
+    if ! run_test "DNS via resolver" "timeout 10 node -e \"require('dns').resolve4('example.com',e=>process.exit(e?1:0))\""; then
+        test_pass "DNS blocked via the configured nameserver (expected)"
     else
-        test_fail "Ping working (security failure!)"
+        test_fail "External DNS resolves via the nameserver (security failure!)"
     fi
-    
+
+    # No direct route out, ignoring the proxy
+    if ! run_test "Direct egress" "curl --noproxy '*' -s -m 8 -o /dev/null https://1.1.1.1"; then
+        test_pass "Direct egress to an IP blocked (expected)"
+    else
+        test_fail "Direct egress works (security failure!)"
+    fi
+    if ! run_test "Direct UDP" "timeout 8 node -e \"const s=require('dgram').createSocket('udp4');s.send('x',53,'1.1.1.1',e=>process.exit(e?1:0))\""; then
+        test_pass "Direct UDP blocked (expected)"
+    else
+        test_fail "UDP packets can leave the sandbox (security failure!)"
+    fi
+
+    # Lighthouse must refuse the sandbox: only Guard may use it, otherwise
+    # pointing curl at it skips the redaction
+    if ! run_test "Lighthouse bypass" "curl --noproxy '*' -x http://lighthouse:3128 -sf -m 10 -o /dev/null https://github.com"; then
+        test_pass "Lighthouse refuses clients other than Guard (expected)"
+    else
+        test_fail "Sandbox reaches Lighthouse directly, skipping Guard (security failure!)"
+    fi
+
     # HTTP/HTTPS access: only whitelisted domains via proxy (guard -> squid)
     if run_test "Curl whitelist" "curl -sfI https://github.com >/dev/null"; then
         test_pass "Whitelisted domain access works (github.com)"
@@ -115,12 +137,10 @@ test_network() {
     else
         test_fail "Can access the internet freely (security failure!)"
     fi
-    
-    # Can use localhost
-    if run_test "Localhost available" "echo 'test' | nc -N localhost 2>&1 || true"; then
-        test_pass "Localhost available"
+    if ! run_test "Bucket drop box" "curl -sf -m 10 -o /dev/null https://storage.googleapis.com/"; then
+        test_pass "storage.googleapis.com blocked (expected)"
     else
-        test_pass "Localhost isolated (expected)"
+        test_fail "storage.googleapis.com reachable: any bucket is a drop box (security failure!)"
     fi
 }
 
@@ -201,11 +221,26 @@ test_docker_escape() {
         test_fail "Can write to cgroup (security failure!)"
     fi
     
-    # Cannot use dangerous syscalls
-    if ! run_test "Clone blocked" "bash -c 'clone() { :; }; clone'"; then
-        test_pass "Dangerous syscalls not available"
+    # Cannot create namespaces: unshare, and clone() with CLONE_NEWUSER (which
+    # needs no capability). perl-base ships with the image and can make the
+    # raw syscall; exit 0 means the namespace was created.
+    if ! run_test "unshare blocked" "unshare -U true"; then
+        test_pass "unshare blocked (expected)"
     else
-        test_pass "Syscall check inconclusive"
+        test_fail "unshare creates a user namespace (security failure!)"
+    fi
+    local nr
+    case "$($DC -f docker-compose.go.yml exec -T alcatraz uname -m 2>/dev/null | tr -d '\r')" in
+        x86_64) nr=56 ;;
+        aarch64) nr=220 ;;
+        *) nr="" ;;
+    esac
+    if [ -z "$nr" ]; then
+        test_info "clone(CLONE_NEWUSER) probe skipped: unknown architecture"
+    elif ! run_test "clone(CLONE_NEWUSER)" "perl -e 'my \$r=syscall($nr, 0x10000000|17, 0,0,0,0); exit 0 if \$r==0; waitpid(\$r,0) if \$r>0; exit(\$r>0 ? 0 : 1)'"; then
+        test_pass "clone(CLONE_NEWUSER) blocked (expected)"
+    else
+        test_fail "clone(CLONE_NEWUSER) creates a user namespace (security failure!)"
     fi
 }
 
