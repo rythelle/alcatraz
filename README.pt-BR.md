@@ -33,7 +33,7 @@ Agentes de código com IA são poderosos e, por definição, leem sua base de c�
 
 **Acesso irrestrito ao sistema de arquivos.** Sem nada no caminho, um agente pode ler, escrever ou apagar qualquer coisa que sua conta de usuário alcance. O Alcatraz roda o agente dentro de um container com sistema de arquivos raiz somente leitura. Só o `/workspace`, o seu projeto, é gravável, e só de dentro do container.
 
-**Ataques de cadeia de suprimentos via gerenciadores de pacote.** Pacotes npm e PyPI comprometidos já foram usados para exfiltrar variáveis de ambiente e arquivos rodando scripts `postinstall` maliciosos. Quando o `npm install` roda dentro do Alcatraz, o container não consegue ler seu diretório home, não toca no sistema de arquivos do host e não executa syscalls de nível de host como `ptrace` ou `mount`. O tráfego de saída passa por uma allowlist de proxy, então o pior que um pacote comprometido consegue fazer é estragar o `/workspace`. Seu host fica intacto.
+**Ataques de cadeia de suprimentos via gerenciadores de pacote.** Pacotes npm e PyPI comprometidos já foram usados para exfiltrar variáveis de ambiente e arquivos rodando scripts `postinstall` maliciosos. Quando o `npm install` roda dentro do Alcatraz, o container não consegue ler seu diretório home, não toca no sistema de arquivos do host e não executa syscalls de nível de host como `ptrace` ou `mount`. O tráfego de saída passa por uma allowlist de proxy, então ele não consegue mandar dados para um servidor qualquer. Ele ainda pode estragar o `/workspace` e ainda alcança os serviços da allowlist (um gist ou repositório no GitHub, por exemplo) com qualquer token que a sandbox tenha, como o `GH_TOKEN`. Dê à sandbox só tokens que você confiaria a uma dependência.
 
 **Acesso irrestrito à rede.** Por padrão, um processo na sua máquina alcança qualquer host da internet. O Alcatraz coloca a sandbox numa rede interna sem rota de saída e força toda requisição pelo **Lighthouse**, com uma allowlist explícita: só os domínios de que as ferramentas realmente precisam (registro npm, Claude, Gemini, OpenAI, GitHub) são alcançáveis, e o resto é negado. Como a regra é aplicada na camada de rede, ela vale até para um processo que ignore o proxy. Veja [Camadas de segurança](#camadas-de-segurança).
 
@@ -891,7 +891,9 @@ A sandbox **não tem rota para a internet**. Ela vive numa rede Docker `internal
 
 ### Domínios permitidos
 
-`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `googleapis.com`, `openai.com`, `statsigapi.net`, `opencode.ai`, `sentry.io`, `models.dev`
+`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `openai.com`, `chatgpt.com`, `statsigapi.net`, `opencode.ai`, `models.dev` e, do Google, só os hosts do Gemini (`generativelanguage`, `cloudcode-pa`, `oauth2`, `www` e `aiplatform`, mais os regionais `*-aiplatform`, todos sob `googleapis.com`)
+
+`storage.googleapis.com` e `sentry.io` ficam de fora de propósito: qualquer um cria um bucket ou um projeto no Sentry, então qualquer um dos dois serviria de caixa de coleta para dados roubados. Túneis HTTPS só são permitidos para a porta 443.
 
 Mais o `ALCATRAZ_GITLAB_HOST`, mas só enquanto `ALCATRAZ_GIT_TOKEN_GITLAB` estiver definido (veja [Identidade git e tokens de repositório](#identidade-git-e-tokens-de-repositório)).
 
@@ -911,7 +913,9 @@ O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS
 > **Como a fronteira de rede funciona.** A sandbox e o backend ficam numa rede Docker
 > marcada como `internal: true`, que **não tem rota para a internet**. O Lighthouse é o
 > único container ligado a uma segunda rede voltada para fora, então a *única* saída é
-> sandbox → Guard (redação MITM) → Lighthouse (allowlist de domínios). Ignorar o proxy com
+> sandbox → Guard (redação MITM) → Lighthouse (allowlist de domínios). O Lighthouse só
+> aceita clientes do endereço fixo do Guard, então apontar uma ferramenta direto para o
+> `lighthouse:3128` para pular a redação também é recusado. Ignorar o proxy com
 > `curl --noproxy '*'` ou um socket TCP cru para um IP não tem para onde rotear e falha, e
 > sockets de pacote crus são bloqueados por cima disso, já que o `NET_RAW` é removido. Isso
 > é aplicado na **camada de rede**, não meramente por variáveis `http_proxy`, então vale até

@@ -17,9 +17,16 @@ services:
     command:
       - |
         : > /etc/squid/alcatraz-extra.conf
-        case "$$ALCATRAZ_ALLOW_GITLAB_HOST" in
+        # A plain host name only (labels, at least one dot, no leading dot):
+        # ".com" would otherwise open every .com domain.
+        H="$$ALCATRAZ_ALLOW_GITLAB_HOST"
+        case "$$H" in
           ""|*[!A-Za-z0-9.-]*) ;;
-          *) echo "acl allowed_domains dstdomain $$ALCATRAZ_ALLOW_GITLAB_HOST" > /etc/squid/alcatraz-extra.conf ;;
+          *) if printf '%s' "$$H" | grep -Eqx '([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?[.])+[A-Za-z]{2,63}'; then
+               echo "acl allowed_domains dstdomain $$H" > /etc/squid/alcatraz-extra.conf
+             else
+               echo "lighthouse: ignoring ALCATRAZ_GITLAB_HOST '$$H' (not a host name)" >&2
+             fi ;;
         esac
         exec entrypoint.sh -f /etc/squid/squid.conf -NYC
     volumes:
@@ -46,9 +53,12 @@ services:
       context: ./platform/backend
       dockerfile: Dockerfile
     # Guard has no egress-net membership: it can only reach the internet by
-    # proxying through Lighthouse (upstream=lighthouse:3128).
+    # proxying through Lighthouse (upstream=lighthouse:3128). Its address is
+    # fixed because squid.conf accepts clients from this IP only (guard_src);
+    # it sits outside ip_range, so no other container can be handed it.
     networks:
-      - internal-net
+      internal-net:
+        ipv4_address: 172.30.200.10
     depends_on:
       lighthouse:
         condition: service_healthy
@@ -235,8 +245,8 @@ services:
       - https_proxy=http://guard:8080
       - HTTP_PROXY=http://guard:8080
       - HTTPS_PROXY=http://guard:8080
-      - no_proxy=localhost,127.0.0.1,lighthouse,guard
-      - NO_PROXY=localhost,127.0.0.1,lighthouse,guard
+      - no_proxy=localhost,127.0.0.1,guard
+      - NO_PROXY=localhost,127.0.0.1,guard
       # Guard CA (MITM trust)
       - SSL_CERT_FILE=/shared-certs/ca-cert.pem
       - NODE_EXTRA_CA_CERTS=/shared-certs/ca-cert.pem
@@ -299,6 +309,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/16
+          ip_range: 172.30.0.0/17
           gateway: 172.30.0.1
   # The only network with real internet access. Squid alone is attached to it.
   egress-net:

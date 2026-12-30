@@ -30,7 +30,7 @@ AI coding agents are powerful, and by design they read your codebase, write file
 
 **Unlimited filesystem access.** With nothing in the way, an agent can read, write or delete anything your user account can touch. Alcatraz runs it inside a container with a read-only root filesystem. Only `/workspace`, your project, is writable, and only from inside the container.
 
-**Supply chain attacks through package managers.** Compromised npm and PyPI packages have been used to exfiltrate environment variables and files via malicious `postinstall` scripts. Run `npm install` inside Alcatraz and the container can't read your home directory, can't touch the host filesystem, and can't make host-level syscalls like `ptrace` or `mount`. Its outbound traffic goes through a proxy allowlist, so the worst a compromised package can do is damage `/workspace`. Your host stays untouched.
+**Supply chain attacks through package managers.** Compromised npm and PyPI packages have been used to exfiltrate environment variables and files via malicious `postinstall` scripts. Run `npm install` inside Alcatraz and the container can't read your home directory, can't touch the host filesystem, and can't make host-level syscalls like `ptrace` or `mount`. Its outbound traffic goes through a proxy allowlist, so it can't phone home to an arbitrary server. It can still damage `/workspace`, and it can still reach the allowlisted services (a gist or repo on GitHub, for instance) with any token the sandbox holds, such as `GH_TOKEN`. Give the sandbox only tokens you would trust a dependency with.
 
 **Unrestricted network access.** By default, a process on your machine can reach any host on the internet. Alcatraz puts the sandbox on an internal-only network with no route out, and forces every request through **Lighthouse** with an explicit allowlist: only the domains the tools actually need (the npm registry, Claude, Gemini, OpenAI, GitHub) are reachable, and everything else is denied. Since this is enforced at the network layer, it holds even against a process that ignores the proxy. See [Security layers](#security-layers).
 
@@ -886,7 +886,9 @@ The sandbox has **no route to the internet**. It lives on an `internal: true` Do
 
 ### Allowed domains
 
-`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `googleapis.com`, `openai.com`, `statsigapi.net`, `opencode.ai`, `sentry.io`, `models.dev`
+`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `openai.com`, `chatgpt.com`, `statsigapi.net`, `opencode.ai`, `models.dev`, and from Google only the Gemini hosts (`generativelanguage`, `cloudcode-pa`, `oauth2`, `www` and `aiplatform`, plus regional `*-aiplatform`, all under `googleapis.com`)
+
+`storage.googleapis.com` and `sentry.io` are deliberately left out: anyone can create a bucket or a Sentry project, so either would be a drop box for stolen data. HTTPS tunnels are allowed to port 443 only.
 
 Plus `ALCATRAZ_GITLAB_HOST`, but only while `ALCATRAZ_GIT_TOKEN_GITLAB` is set (see [Git identity and repo tokens](#git-identity-and-repo-tokens)).
 
@@ -906,7 +908,9 @@ Lighthouse (Squid) also explicitly blocks known DNS-over-HTTPS endpoints, to sto
 > **How the network boundary works.** The sandbox and the backend sit on a Docker network
 > marked `internal: true`, which has **no route to the internet**. Lighthouse is the only
 > container attached to a second, external-facing network, so the *only* way out is
-> sandbox → Guard (MITM redaction) → Lighthouse (domain allowlist). Ignoring the proxy
+> sandbox → Guard (MITM redaction) → Lighthouse (domain allowlist). Lighthouse accepts
+> clients from Guard's fixed address only, so pointing a tool straight at
+> `lighthouse:3128` to skip the redaction is refused too. Ignoring the proxy
 > with `curl --noproxy '*'` or a raw TCP socket to an IP has nowhere to route and fails,
 > and raw packet sockets are blocked on top of that, since `NET_RAW` is dropped. This is
 > enforced at the **network layer**, not merely via `http_proxy` environment variables, so
