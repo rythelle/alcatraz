@@ -4,8 +4,8 @@
 
 > **Optional module (opt-in, off by default).** Enable it with
 > `ALCATRAZ_MOD_MEGABRAIN=on` in `.env`, or from the TUI **Modules** screen, then
-> run `alcatraz run`. While it's off, no memory hooks are wired into any AI CLI
-> and nothing is written to the vault.
+> run `alcatraz run`. While it's off, the session hooks load and save no memory,
+> nothing is written to the vault, and Claude's and Gemini's native memory work as usual.
 
 Persistent, per-project memory that lives on the host and syncs across sessions and
 models. Start a session and the context gets injected automatically. End it and the

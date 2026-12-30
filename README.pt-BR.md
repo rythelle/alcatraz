@@ -525,6 +525,11 @@ Cada um tem uma página própria com a história completa:
   exatamente um GET https. Toda query é validada, checada pelo Guard, aprovada por um
   humano e registrada. Ative com `ALCATRAZ_MOD_WEBSEARCH=on`.
 
+Independentemente dos módulos, toda sessão de IA começa com um bloco curto
+**`alcatraz-instructions`**: os valores de mock que o Guard deixa passar (sempre), uma regra
+de "diga o porquê e o que foi rejeitado" em decisões não triviais (sempre), mais a regra de
+roteamento e a de memória do Mega Brain quando esses módulos estão ligados.
+
 ---
 
 ## Comandos

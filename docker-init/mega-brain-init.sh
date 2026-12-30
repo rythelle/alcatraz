@@ -1,16 +1,16 @@
 #!/bin/bash
-# Mega Brain - unified init, run at container boot.
-# Injects the SessionStart/SessionEnd hooks (auto-load + auto-save) into each CLI's
-# config and disables native memory where configurable. Idempotent.
+# Session hooks - unified init, run at container boot.
+# Injects the SessionStart/SessionEnd hooks into each CLI's config. Idempotent.
+#
+# The hooks are wired whether or not Mega Brain is on: SessionStart also
+# delivers the alcatraz-instructions block (mock list, decision rule, model
+# routing), which every session needs. Each hook checks the module toggles at
+# run time, so with Mega Brain off they load and save no memory.
 set -u
 
-# Module gate: when Mega Brain is off, don't wire any hooks. (The hooks also
-# self-guard on this flag, so a persisted-volume install where they were wired
-# previously still no-ops.)
+MB_ON=1
 case "${ALCATRAZ_MOD_MEGABRAIN:-on}" in
-    off|0|false|no|disabled|OFF|FALSE|NO)
-        echo "[mega-brain-init] module off (ALCATRAZ_MOD_MEGABRAIN) — hooks not wired"
-        exit 0 ;;
+    off|0|false|no|disabled|OFF|FALSE|NO) MB_ON="" ;;
 esac
 
 HOME_DIR="/home/alcatraz_runner"
@@ -35,10 +35,14 @@ mkdir -p "$CLAUDE_DIR" 2>/dev/null || true
 "$HELPER" settings-claude "$CLAUDE_DIR/settings.json" "$H_START_CC" "$H_END" "$H_PRECOMPACT" \
     || echo "[mega-brain-init] claude settings skipped"
 
-# Gemini CLI: hooks + excludeTools (disables save_memory). ~/.gemini is isolated from host.
+# Gemini CLI: hooks + excludeTools. With Mega Brain on, save_memory is disabled
+# (the vault is the single memory); off, Gemini keeps its native memory.
+# ~/.gemini is isolated from host.
 GEMINI_DIR="$HOME_DIR/.gemini"
 mkdir -p "$GEMINI_DIR" 2>/dev/null || true
-"$HELPER" settings-gemini "$GEMINI_DIR/settings.json" "$H_START_GEMINI" "$H_END" \
+GEMINI_MEM=()
+[ -z "$MB_ON" ] && GEMINI_MEM=(--keep-native-memory)
+"$HELPER" settings-gemini "$GEMINI_DIR/settings.json" "$H_START_GEMINI" "$H_END" "${GEMINI_MEM[@]}" \
     || echo "[mega-brain-init] gemini settings skipped"
 
 # Codex: inline hooks in config.toml (SessionStart matcher startup|resume + Stop). Idempotent append.
@@ -53,7 +57,7 @@ if ! grep -q "mega-brain hooks" "$CODEX_CFG" 2>/dev/null; then
 matcher = "startup|resume"
 [[hooks.SessionStart.hooks]]
 type = "command"
-command = "$H_START_CC"
+command = "$H_START_CC codex"
 
 [[hooks.Stop]]
 [[hooks.Stop.hooks]]

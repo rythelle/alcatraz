@@ -6,8 +6,9 @@
 
 > **Módulo opcional (opt-in, desligado por padrão).** Ative com
 > `ALCATRAZ_MOD_MEGABRAIN=on` no `.env`, ou pela tela **Modules** da TUI, e rode
-> `alcatraz run`. Enquanto estiver desligado, nenhum hook de memória é ligado em
-> nenhuma CLI de IA e nada é escrito no vault.
+> `alcatraz run`. Enquanto estiver desligado, os hooks de sessão não carregam nem
+> salvam memória, nada é escrito no vault e a memória nativa do Claude e do Gemini
+> funciona normalmente.
 
 Memória persistente por projeto, guardada no host e sincronizada entre sessões e
 modelos. Ao iniciar uma sessão, o contexto é injetado automaticamente. Ao encerrar, os

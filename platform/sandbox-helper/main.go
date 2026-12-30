@@ -35,8 +35,9 @@ import (
 func main() {
 	if len(os.Args) < 2 {
 		fail(errors.New("usage: alcatraz-helper <command> [args]\n" +
-			"commands: bridge-request, hook-session-start, precompact-digest,\n" +
-			"          precompact-trigger, settings-claude, settings-gemini"))
+			"commands: bridge-request, hook-session-start, instructions, json-field,\n" +
+			"          mocks-md, precompact-digest, precompact-trigger,\n" +
+			"          settings-claude, settings-gemini"))
 	}
 
 	var err error
@@ -45,6 +46,12 @@ func main() {
 		err = cmdBridgeRequest(os.Args[2:])
 	case "hook-session-start":
 		err = cmdHookSessionStart(os.Args[2:])
+	case "instructions":
+		err = cmdInstructions(os.Args[2:])
+	case "json-field":
+		err = cmdJSONField(os.Args[2:])
+	case "mocks-md":
+		err = cmdMocksMD(os.Args[2:])
 	case "precompact-digest":
 		err = cmdPrecompactDigest(os.Args[2:])
 	case "precompact-trigger":
@@ -344,7 +351,9 @@ func cmdSettingsClaude(args []string) error {
 	data["projects"] = projects
 
 	hooks := asMap(data["hooks"])
-	hooks["SessionStart"] = command(hStart)
+	// The start adapter is shared with Codex; the argument tells them apart
+	// (Codex's config.toml entry passes "codex").
+	hooks["SessionStart"] = command(hStart + " claude")
 	hooks["SessionEnd"] = command(hEnd + " claude")
 	// Snapshot the vault before Claude compresses the context window.
 	hooks["PreCompact"] = command(hPrecompact)
@@ -353,15 +362,16 @@ func cmdSettingsClaude(args []string) error {
 	if err := writeSettings(path, data); err != nil {
 		return err
 	}
-	fmt.Println("[mega-brain-init] claude settings.json updated")
+	fmt.Println("[alcatraz-init] claude settings.json updated")
 	return nil
 }
 
 func cmdSettingsGemini(args []string) error {
 	if len(args) < 3 {
-		return errors.New("settings-gemini needs <path> <hook-start> <hook-end>")
+		return errors.New("settings-gemini needs <path> <hook-start> <hook-end> [--keep-native-memory]")
 	}
 	path, hStart, hEnd := args[0], args[1], args[2]
+	keepNative := len(args) > 3 && args[3] == "--keep-native-memory"
 
 	data := readSettings(path)
 
@@ -370,13 +380,24 @@ func cmdSettingsGemini(args []string) error {
 	hooks["SessionEnd"] = matchedCommand(hEnd + " gemini")
 	data["hooks"] = hooks
 
-	// Disable Gemini's native memory: the vault is the single source of truth.
-	data["excludeTools"] = addExcluded(data["excludeTools"], "save_memory")
+	// With Mega Brain on, disable Gemini's native memory: the vault is the
+	// single source of truth. With it off, the hooks are still wired (they
+	// deliver the alcatraz-instructions block) but native memory is the only
+	// memory there is, so give save_memory back.
+	if keepNative {
+		data["excludeTools"] = removeExcluded(data["excludeTools"], "save_memory")
+	} else {
+		data["excludeTools"] = addExcluded(data["excludeTools"], "save_memory")
+	}
 
 	if err := writeSettings(path, data); err != nil {
 		return err
 	}
-	fmt.Println("[mega-brain-init] gemini settings.json updated (excludeTools: save_memory)")
+	if keepNative {
+		fmt.Println("[alcatraz-init] gemini settings.json updated (native memory kept)")
+	} else {
+		fmt.Println("[alcatraz-init] gemini settings.json updated (excludeTools: save_memory)")
+	}
 	return nil
 }
 
@@ -423,6 +444,20 @@ func addExcluded(v any, tool string) []string {
 	out := make([]string, 0, len(seen))
 	for s := range seen {
 		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// removeExcluded drops one tool from an excludeTools list, keeping the rest.
+func removeExcluded(v any, tool string) []string {
+	out := []string{}
+	if list, ok := v.([]any); ok {
+		for _, item := range list {
+			if s, ok := item.(string); ok && s != "" && s != tool {
+				out = append(out, s)
+			}
+		}
 	}
 	sort.Strings(out)
 	return out

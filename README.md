@@ -522,6 +522,11 @@ Each has its own page with the full story:
   exactly one https GET. Every query is validated, checked by Guard, approved by a human
   and logged. Enable with `ALCATRAZ_MOD_WEBSEARCH=on`.
 
+Whatever is on, every AI session starts with one short **`alcatraz-instructions`** block:
+the mock values Guard lets through (always), a "say why, and what you rejected" rule for
+non-trivial decisions (always), plus the routing rule and the Mega Brain memory rule when
+those modules are on.
+
 ---
 
 ## Commands
