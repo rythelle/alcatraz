@@ -239,7 +239,7 @@ func SanitizeText(text string, dryRun bool) SanitizeResult {
 	detections := make([]Detection, 0)
 	modified := false
 
-	lower := strings.ToLower(text)
+	lower := prefilterFold(text)
 	for _, sp := range SensitivePatterns {
 		if canSkip(sp.Name, lower) {
 			continue
@@ -256,7 +256,7 @@ func SanitizeText(text string, dryRun bool) SanitizeResult {
 
 		if !dryRun {
 			text = out
-			lower = strings.ToLower(text)
+			lower = prefilterFold(text)
 			modified = true
 		}
 	}
@@ -529,7 +529,7 @@ func sanitizePipeline(text string, rs *rules.RuleSet, v *Vault, dryRun bool) (st
 	// ④ Built-in patterns (plus strict-only patterns in strict mode). The
 	// lowercased copy backs the literal prefilter; it is only rebuilt after a
 	// pattern actually rewrites the text, which is the rare case.
-	lower := strings.ToLower(text)
+	lower := prefilterFold(text)
 	sweep := func(patterns []SensitivePattern) {
 		for _, sp := range patterns {
 			if canSkip(sp.Name, lower) {
@@ -539,7 +539,7 @@ func sanitizePipeline(text string, rs *rules.RuleSet, v *Vault, dryRun bool) (st
 			if count > 0 {
 				detections = append(detections, Detection{Pattern: sp.Name, Count: count})
 				text = out
-				lower = strings.ToLower(text)
+				lower = prefilterFold(text)
 				refs = refSpans(text) // spans shifted with the rewrite
 			}
 		}
@@ -586,7 +586,7 @@ func MergeDetections(all ...[]Detection) []Detection {
 }
 
 func HasSensitiveContent(text string) bool {
-	lower := strings.ToLower(text)
+	lower := prefilterFold(text)
 	for _, sp := range SensitivePatterns {
 		if canSkip(sp.Name, lower) {
 			continue
@@ -609,7 +609,7 @@ func HasSensitiveContent(text string) bool {
 
 func CountMatches(text string) map[string]int {
 	counts := make(map[string]int)
-	lower := strings.ToLower(text)
+	lower := prefilterFold(text)
 	for _, sp := range SensitivePatterns {
 		if canSkip(sp.Name, lower) {
 			continue

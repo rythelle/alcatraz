@@ -43,8 +43,20 @@ func init() {
 	}
 }
 
+// prefilterFold lowercases text for canSkip. strings.ToLower alone isn't
+// enough: (?i) patterns match "ſ" (U+017F, long s) as "s", but ToLower keeps
+// it, so "paſsword=..." matched the regex while the prefilter skipped it.
+// (The Kelvin sign already lowercases to "k".)
+func prefilterFold(text string) string {
+	lower := strings.ToLower(text)
+	if strings.ContainsRune(lower, 'ſ') {
+		lower = strings.ReplaceAll(lower, "ſ", "s")
+	}
+	return lower
+}
+
 // canSkip reports whether the named pattern provably cannot match lowerText,
-// which must be the lowercased body. A pattern with no derived literals is
+// which must be the body folded by prefilterFold. A pattern with no derived literals is
 // never skipped.
 func canSkip(name, lowerText string) bool {
 	lits := patternPrefilter[name]
