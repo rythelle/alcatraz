@@ -266,7 +266,18 @@ cmd_load() {
 }
 
 # Plain-markdown context (payload for SessionStart hooks). No banners.
+# `--for <claude|codex|gemini|opencode>` names the receiving CLI: every CLI but
+# Claude also gets an index of native/ (Claude's bridged native memory dir).
+# Claude itself loads that dir's MEMORY.md natively, so listing it again would
+# only cost duplicate tokens.
 cmd_context_md() {
+    local tool=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --for) tool="${2:-}"; shift 2 || shift ;;
+            *) shift ;;
+        esac
+    done
     local project path
     project=$(detect_project)
     path=$(get_context_path "$project")
@@ -314,6 +325,94 @@ cmd_context_md() {
     local mem_index
     mem_index=$(emit_memory_index "$path")
     echo "${mem_index:-"(no memories yet)"}"
+
+    if [ "$tool" != "claude" ] && [ -d "$path/native" ]; then
+        local native_index
+        native_index=$(find "$path/native" -maxdepth 1 -name "*.md" ! -name "MEMORY.md" 2>/dev/null | sort \
+            | while IFS= read -r f; do echo "- [[native/$(basename "$f" .md)]]"; done)
+        if [ -n "$native_index" ]; then
+            echo ""
+            echo "## Notes saved through Claude's native memory"
+            echo ""
+            echo "$native_index"
+        fi
+    fi
+}
+
+# ── Native memory bridge (Claude) ──────────────────────────────────────────
+# Claude's system prompt tells it to keep memories in
+# ~/.claude/projects/<encoded-cwd>/memory, and that instruction outranks the
+# Mega Brain skill. Rather than fight it, make that directory a symlink into
+# the vault (<project>/native), so whatever Claude writes natively lands in
+# Mega Brain too. Idempotent; never deletes a native file before its copy in
+# the vault has been verified.
+#
+#   missing dir     -> symlink to the vault
+#   real dir        -> copy files into the vault (name clash with different
+#                      content: keep both, the native one as <name>.native.<ext>),
+#                      verify, then replace the dir with the symlink
+#   correct symlink -> nothing to do
+#   other symlink   -> same as a real dir: rescue what it points at, then repoint
+cmd_bridge_native() {
+    local native="${1:-}"
+    [ -z "$native" ] && { echo "Usage: mega-brain bridge-native <native-memory-dir>" >&2; return 1; }
+    # Vault unreachable (not mounted / read-only): touch nothing.
+    { [ -d "$CONTEXT_BASE" ] && [ -w "$CONTEXT_BASE" ]; } || return 0
+
+    local project path target
+    project=$(detect_project)
+    path=$(get_context_path "$project")
+    [ -d "$path" ] || auto_init_project "$path" "$project" >/dev/null
+    target="$path/native"
+    mkdir -p "$target" || return 0
+
+    if [ -L "$native" ] && [ "$(readlink "$native")" = "$target" ]; then
+        return 0
+    fi
+
+    if [ -e "$native" ] || [ -L "$native" ]; then
+        local src="$native"
+        [ -L "$native" ] && src="$(readlink -f "$native" 2>/dev/null || true)"
+        if [ -n "$src" ] && [ -d "$src" ]; then
+            _mb_copy_verified "$src" "$target" || {
+                echo "[mega-brain] native memory not bridged: copy to the vault could not be verified" >&2
+                return 0
+            }
+        fi
+        # Swap atomically enough: move the old entry aside, link, then drop it.
+        local aside="$native.mb-bridge.$$"
+        mv "$native" "$aside" || return 0
+        if ln -s "$target" "$native"; then
+            rm -rf "$aside"
+        else
+            mv "$aside" "$native"
+            return 0
+        fi
+    else
+        mkdir -p "$(dirname "$native")" || return 0
+        ln -s "$target" "$native" || return 0
+    fi
+    return 0
+}
+
+# Copy every regular file of $1 into $2 and confirm each one arrived intact.
+_mb_copy_verified() {
+    local src="$1" dst="$2" f name dest stem ext
+    while IFS= read -r f; do
+        name="${f#"$src"/}"
+        dest="$dst/$name"
+        if [ -e "$dest" ] && ! cmp -s "$f" "$dest"; then
+            stem="${name%.*}"; ext="${name##*.}"
+            if [ "$stem" = "$name" ]; then dest="$dst/$name.native"
+            else dest="$dst/$stem.native.$ext"; fi
+        fi
+        mkdir -p "$(dirname "$dest")" || return 1
+        if [ ! -e "$dest" ]; then
+            cp -p "$f" "$dest" || return 1
+        fi
+        cmp -s "$f" "$dest" || return 1
+    done < <(find "$src" -type f 2>/dev/null)
+    return 0
 }
 
 cmd_init() {
@@ -810,7 +909,8 @@ cmd_supervise() {
 case "${1:-help}" in
     load)             cmd_load ;;
     supervise)        cmd_supervise ;;
-    context-md)       cmd_context_md ;;
+    context-md)       shift; cmd_context_md "$@" ;;
+    bridge-native)    cmd_bridge_native "${2:-}" ;;
     init)             cmd_init ;;
     task)             cmd_task "${2:-}" ;;
     remember)         cmd_remember "${2:-}" "${3:-}" "${4:-}" ;;
@@ -835,7 +935,8 @@ Context is loaded AUTOMATICALLY when Claude/Gemini/Codex/opencode start
 
 Commands:
   mega-brain load                          Load full context (global + project)
-  mega-brain context-md                    Plain-markdown context (hook payload)
+  mega-brain context-md [--for <cli>]      Plain-markdown context (hook payload)
+  mega-brain bridge-native <dir>           Link a CLI's native memory dir into the vault
   mega-brain init                          Initialize the current project
   mega-brain task <name>                   Create/load a task and set it active
   mega-brain remember <type> <name> [txt]  Save memory (pattern/decision/gotcha/note/preference)

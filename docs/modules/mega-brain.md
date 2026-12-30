@@ -68,6 +68,18 @@ proper handoff, the next one still starts out knowing what was going on.
 Memory is per-project, routed by git repo name. The `preference` type is the exception:
 it writes to a global partition that applies across all projects.
 
+**One memory, even for Claude.** Claude's own system prompt tells it to save memories in
+its native directory (`~/.claude/projects/<dir>/memory`), and that instruction outranks
+the Mega Brain skill. Instead of fighting it, the `SessionStart` hook turns that
+directory into a **symlink into the vault** (`<project>/native/`), so whatever Claude
+writes natively lands in Mega Brain too. An existing native directory is copied into the
+vault first and only replaced once every file is verified there (a name clash keeps both,
+the native one as `<name>.native.md`). Codex, Gemini and opencode see those notes in their
+memory index; Claude already loads that directory's `MEMORY.md` itself, so it isn't listed
+twice. Each session is also told, once, that its persistent memory *is* Mega Brain and to
+prefer `mega-brain remember <type>`. Codex keeps its native memory in a database, not in
+files, so it gets the instruction only (through `AGENTS.md`).
+
 ## Related `.env` settings
 
 | Variable | Default | Description |

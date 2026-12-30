@@ -52,6 +52,7 @@ check "MB off: no Mega Brain context, no bridge" '! printf "%s" "$out" | grep -q
 out="$(hook start-claude-codex.sh claude ALCATRAZ_MOD_MEGABRAIN=on ALCATRAZ_MOD_ROUTING=on ALCATRAZ_ROUTING_CLAUDE_SMALL=haiku)"
 check "MB on: Mega Brain context appended for claude" 'printf "%s" "$out" | grep -q "MEGA-BRAIN-CONTEXT context-md --for claude"'
 check "MB on: reinforcement in the block" 'printf "%s" "$out" | grep -q "Your persistent memory IS Mega Brain"'
+check "MB on + claude: native memory bridged" 'grep -q "^bridge-native $H/.claude/projects/.*-proj/memory$" "$H/calls"'
 
 rm -f "$H/calls"
 out="$(printf '{}' | env -i PATH="$H/bin:$PATH" HOME="$H" MB_CALLS="$H/calls" ALCATRAZ_HELPER="$HELPER" \

@@ -73,6 +73,19 @@ decente, a próxima já começa sabendo o que estava acontecendo.
 A memória é por projeto, roteada pelo nome do repositório git. O tipo `preference` é a
 exceção: ele escreve numa partição global que vale para todos os projetos.
 
+**Uma memória só, inclusive no Claude.** O system prompt do próprio Claude manda salvar
+memórias no diretório nativo dele (`~/.claude/projects/<dir>/memory`), e essa instrução
+tem prioridade sobre a skill do Mega Brain. Em vez de brigar com ela, o hook `SessionStart`
+transforma esse diretório num **symlink para o vault** (`<projeto>/native/`): o que o Claude
+grava nativamente cai no Mega Brain também. Um diretório nativo existente é copiado para o
+vault primeiro e só é substituído depois que cada arquivo foi verificado lá (conflito de
+nome mantém os dois; o nativo vira `<nome>.native.md`). Codex, Gemini e opencode veem essas
+notas no índice de memória; o Claude já carrega o `MEMORY.md` desse diretório sozinho, então
+não é listado duas vezes. Cada sessão também é avisada, uma vez, de que sua memória
+persistente *é* o Mega Brain e que deve preferir `mega-brain remember <tipo>`. O Codex
+guarda a memória nativa num banco de dados, não em arquivos, então recebe só a instrução
+(pelo `AGENTS.md`).
+
 ## Configurações relacionadas no `.env`
 
 | Variável | Padrão | Descrição |

@@ -377,6 +377,58 @@ assert_file_contains "empty digest -> placeholder" "$_pp/Context/last-session.md
 assert_file_contains "trigger recorded" "$_pp/Context/last-session.md" "trigger: manual"
 detect_project() { echo "testproject"; }
 
+# --- Native memory bridge (Claude) ---
+suite "cmd_bridge_native"
+detect_project() { echo "proj-bridge"; }
+_nb_home="$TMPDIR_BRAIN/home-bridge"
+_nb_native="$_nb_home/.claude/projects/-workspace-projects-proj-bridge/memory"
+_nb_vault="$TMPDIR_BRAIN/proj-bridge/native"
+mkdir -p "$_nb_native"
+printf 'native index\n' > "$_nb_native/MEMORY.md"
+printf 'user prefers pt-BR\n' > "$_nb_native/feedback_lang.md"
+# A clashing file already in the vault with different content: both kept.
+mkdir -p "$_nb_vault"
+printf 'vault version\n' > "$_nb_vault/feedback_lang.md"
+( cmd_bridge_native "$_nb_native" )
+if [ -L "$_nb_native" ] && [ "$(readlink "$_nb_native")" = "$_nb_vault" ]; then _ok "real dir replaced by a symlink into the vault"
+else _fail "real dir replaced by a symlink into the vault"; fi
+assert_file_contains "native file copied to the vault" "$_nb_vault/MEMORY.md" "native index"
+assert_file_contains "clash keeps the vault's file" "$_nb_vault/feedback_lang.md" "vault version"
+assert_file_contains "clash keeps the native file as .native" "$_nb_vault/feedback_lang.native.md" "pt-BR"
+_nb_before="$(ls -la "$_nb_vault" | md5sum)"
+( cmd_bridge_native "$_nb_native" )
+assert_eq "second run leaves everything unchanged" "$(ls -la "$_nb_vault" | md5sum)" "$_nb_before"
+if [ -L "$_nb_native" ]; then _ok "second run keeps the symlink"; else _fail "second run keeps the symlink"; fi
+# Missing native dir -> created as a symlink.
+_nb_missing="$_nb_home/.claude/projects/-workspace-projects-other/memory"
+( cmd_bridge_native "$_nb_missing" )
+if [ -L "$_nb_missing" ]; then _ok "missing native dir becomes a symlink"; else _fail "missing native dir becomes a symlink"; fi
+# Writes through the link land in the vault.
+printf 'x\n' > "$_nb_native/new_note.md"
+assert_file_exists "native write lands in the vault" "$_nb_vault/new_note.md"
+# Vault unreachable -> nothing touched.
+_nb_untouched="$TMPDIR_BRAIN/untouched/memory"
+mkdir -p "$_nb_untouched"; printf 'keep\n' > "$_nb_untouched/a.md"
+( CONTEXT_BASE="$TMPDIR_BRAIN/no-such-vault"; cmd_bridge_native "$_nb_untouched" )
+if [ -d "$_nb_untouched" ] && [ ! -L "$_nb_untouched" ]; then _ok "vault unreachable: native dir untouched"
+else _fail "vault unreachable: native dir untouched"; fi
+# Module off: the start hook never calls the bridge (gated in the adapter).
+_hook="$(dirname "$BRAIN_SCRIPT")/hooks/start-claude-codex.sh"
+_nb_off="$TMPDIR_BRAIN/off-home/.claude/projects/-tmp/memory"
+mkdir -p "$_nb_off"; printf 'keep\n' > "$_nb_off/a.md"
+( cd "$TMPDIR_BRAIN" && HOME="$TMPDIR_BRAIN/off-home" ALCATRAZ_MOD_MEGABRAIN=off ALCATRAZ_HELPER=true \
+    bash "$_hook" claude </dev/null >/dev/null 2>&1 )
+if [ -d "$_nb_off" ] && [ ! -L "$_nb_off" ]; then _ok "module off: native dir untouched"
+else _fail "module off: native dir untouched"; fi
+
+suite "context-md --for (native index)"
+out_ctx_codex="$(cmd_context_md --for codex 2>&1)"
+assert_contains "codex sees native notes" "$out_ctx_codex" "[[native/new_note]]"
+out_ctx_claude="$(cmd_context_md --for claude 2>&1)"
+if echo "$out_ctx_claude" | grep -qF "[[native/"; then _fail "claude must not get native/ (loads MEMORY.md itself)"
+else _ok "claude skips native/ (loads MEMORY.md itself)"; fi
+detect_project() { echo "testproject"; }
+
 # --- Result ---
 echo ""
 echo "========================================"
