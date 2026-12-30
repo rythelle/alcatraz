@@ -111,3 +111,40 @@ func TestSessionRowsAreSingleLineTSV(t *testing.T) {
 		t.Fatalf("row must be one line of 7 cells: %q", buf.String())
 	}
 }
+
+// Session files are written from inside the sandbox; an id or cwd with a
+// newline or ';' must not forge TSV rows or resume commands.
+func TestSessionHostileIDsAndCwdsAreRejected(t *testing.T) {
+	home := t.TempDir()
+	write := func(name, id, cwd string) {
+		writeFile(t, filepath.Join(home, ".codex", "sessions", "2026", "12", "02", name),
+			`{"type":"session_meta","payload":{"id":`+id+`,"cwd":`+cwd+`}}`+"\n")
+	}
+	write("rollout-a.jsonl", `"ok-1"`, `"/workspace/projects/a\nCodex\tforged"`)
+	write("rollout-b.jsonl", `"x\nClaude\tforged\t/w\t1\tw\trm -rf ~\tt"`, `"/w"`)
+	write("rollout-c.jsonl", `"y; touch /tmp/p"`, `"/w"`)
+	rows := codexSessions(home, nil)
+	if len(rows) != 1 || rows[0].ID != "ok-1" {
+		t.Fatalf("hostile ids were kept: %+v", rows)
+	}
+	if rows[0].Cwd != "/workspace" || strings.Contains(rows[0].Resume, "\n") {
+		t.Fatalf("cwd with a newline reached the row: %+v", rows[0])
+	}
+	var buf bytes.Buffer
+	_ = writeSessionRows(&buf, rows)
+	if strings.Count(buf.String(), "\n") != 1 {
+		t.Fatalf("output is not one row: %q", buf.String())
+	}
+}
+
+// Titles reach the host terminal through the Sessions screen: ESC, bidi
+// overrides and line separators must not survive.
+func TestCleanStripsTerminalControls(t *testing.T) {
+	got := clean("a\x1b]0;pwned\x07b\u202ec\u2028d")
+	if strings.ContainsAny(got, "\x1b\x07\u202e\u2028") {
+		t.Fatalf("clean kept a control: %q", got)
+	}
+	if got != "a ]0;pwned b c d" {
+		t.Fatalf("clean = %q", got)
+	}
+}

@@ -53,8 +53,9 @@ if [ -f "$NEXT_ACTION_FILE" ]; then
         shell-run)
             echo ""
             echo "Opening shell and running: $TARGET"
-            # shellcheck disable=SC2086
-            ALCATRAZ_ROOT="$SCRIPT_DIR" "$CLI_BIN" shell-run $TARGET
+            # One argument: shell-run joins its args anyway, and unquoted the
+            # host shell would glob-expand a command from a session file.
+            ALCATRAZ_ROOT="$SCRIPT_DIR" "$CLI_BIN" shell-run "$TARGET"
             ;;
     esac
 fi

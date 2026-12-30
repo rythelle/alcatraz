@@ -32,11 +32,13 @@ func cmdJSONField(args []string) error {
 	return nil
 }
 
-// clean makes a value safe for one TSV cell: control characters (tabs and
-// newlines included) become spaces and runs of whitespace collapse.
+// clean makes a value safe for one TSV cell and a terminal: control
+// characters (tabs, newlines and ESC included), line separators and bidi
+// overrides become spaces, and runs of whitespace collapse.
 func clean(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+			(r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069') {
 			return ' '
 		}
 		return r

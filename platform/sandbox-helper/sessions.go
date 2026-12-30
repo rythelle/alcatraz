@@ -20,8 +20,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -71,6 +73,20 @@ func clipRunes(s string, n int) string {
 		return s
 	}
 	return strings.TrimSpace(string(r[:n-1])) + "…"
+}
+
+// sessionIDRe is what a Claude or Codex session id looks like (UUIDs and
+// friends). Anything else is skipped rather than written to a TSV row and a
+// resume command.
+var sessionIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// safeCwd returns cwd, or /workspace when it is empty or holds a control
+// character (a newline would split the TSV row the resume command sits in).
+func safeCwd(cwd string) string {
+	if cwd == "" || strings.ContainsFunc(cwd, unicode.IsControl) {
+		return "/workspace"
+	}
+	return cwd
 }
 
 // shellQuote quotes s for a POSIX shell.
@@ -126,11 +142,11 @@ func claudeSessions(home string, tasks map[string]string) []sessionRow {
 			continue
 		}
 		id := strings.TrimSuffix(filepath.Base(f), ".jsonl")
-		info := scanClaude(f)
-		cwd := info.cwd
-		if cwd == "" {
-			cwd = "/workspace"
+		if !sessionIDRe.MatchString(id) {
+			continue
 		}
+		info := scanClaude(f)
+		cwd := safeCwd(info.cwd)
 		label := filepath.Base(cwd)
 		rows = append(rows, sessionRow{
 			Tool: "Claude", ID: id, Cwd: cwd, Epoch: st.ModTime().Unix(), Label: label,
@@ -220,17 +236,16 @@ func codexSessions(home string, tasks map[string]string) []sessionRow {
 			return nil
 		}
 		info := scanCodex(p)
-		if info.id == "" {
+		if !sessionIDRe.MatchString(info.id) {
+			// Read from the session file, which a tool in the sandbox can
+			// write: a newline or ';' here would forge rows or commands.
 			return nil
 		}
 		st, err := d.Info()
 		if err != nil {
 			return nil
 		}
-		cwd := info.cwd
-		if cwd == "" {
-			cwd = "/workspace"
-		}
+		cwd := safeCwd(info.cwd)
 		label := filepath.Base(cwd)
 		rows = append(rows, sessionRow{
 			Tool: "Codex", ID: info.id, Cwd: cwd, Epoch: st.ModTime().Unix(), Label: label,
