@@ -89,8 +89,11 @@ Como a sandbox pode ter sofrido prompt injection, o watcher endurece cada pedido
 sandbox **nunca** ganha Docker. Os pedidos carregam apenas uma string de tarefa e um
 agente de uma allowlist fixa, sem flags ou caminhos arbitrários. Pedidos com symlink,
 grandes demais, malformados ou com campos desconhecidos são rejeitados. Nada que a
-sandbox controle direciona um caminho do host. Cada pedido é aprovado por padrão e
-registrado em `.alcatraz/spawn-audit.log`. E o watcher só faz spawn contra o único
+sandbox controle direciona um caminho do host: `.alcatraz/`, `requests/` e `results/`
+são abertos sem seguir symlinks, então um link plantado ali não desvia leitura, escrita
+ou remoção para fora deles. Cada pedido é aprovado por padrão e registrado em
+`~/.alcatraz/bridge/<projeto>-<hash>/spawn-audit.log`, no host, onde a sandbox não
+consegue editar. E o watcher só faz spawn contra o único
 projeto que está servindo.
 
 O mesmo watcher atende os pedidos do módulo [websearch](websearch.md), cada tipo com

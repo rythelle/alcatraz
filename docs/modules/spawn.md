@@ -85,8 +85,11 @@ ever handing the sandbox any Docker.
 Because the sandbox may be prompt-injected, the watcher hardens every request. The
 sandbox **never** gets Docker. Requests carry only a task string plus an agent from a
 fixed allowlist, with no arbitrary flags or paths. Symlinked, oversized, malformed or
-unknown-field requests are rejected. Nothing the sandbox controls steers a host path.
-Every request is approved by default and appended to `.alcatraz/spawn-audit.log`. And
+unknown-field requests are rejected. Nothing the sandbox controls steers a host path:
+`.alcatraz/`, `requests/` and `results/` are opened without following symlinks, so a
+link planted there can't send a read, write or delete outside them. Every request is
+approved by default and appended to `~/.alcatraz/bridge/<project>-<hash>/spawn-audit.log`,
+on the host, where the sandbox can't edit it. And
 the watcher only ever spawns against the single project it's serving.
 
 The same watcher serves the [websearch](websearch.md) module's requests, with each kind

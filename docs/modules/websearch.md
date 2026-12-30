@@ -69,7 +69,8 @@ spell it out in a query. Everything about the design narrows that channel:
   This is the step where data leaves the box, so it's never automated away.
 - **Capped and logged.** The default is 20 approved searches per rolling hour
   (`--search-per-hour`), and every decision, whether refused, denied or fetched, is
-  appended to `.alcatraz/search-audit.log`.
+  appended to `~/.alcatraz/bridge/<project>-<hash>/search-audit.log`. That log and the
+  cap live on the host, outside the project, so the sandbox can't erase either.
 - **Results come back as data.** The report carries a prominent UNTRUSTED banner. It's
   text from the open web landing in an agent's context, to be read and never obeyed.
 - **No page fetching.** There is no `webfetch`. A sandbox-controlled URL is a far wider

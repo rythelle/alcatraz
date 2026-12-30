@@ -221,12 +221,16 @@ func runSpawnTask(agent, model, task, absPath, name, workdir string, maxSpawns i
 
 	// The report lands where the caller reads it, host-side, so the container
 	// itself needs nothing writable in the workspace.
+	// .alcatraz/ is sandbox-writable, so it is opened without following
+	// symlinks and the report goes in through its directory fd.
 	id := spawnID()
-	reportDir := filepath.Join(absPath, ".alcatraz")
-	if err := os.MkdirAll(reportDir, 0755); err != nil {
-		return spawnOutcome{}, fmt.Errorf("cannot create %s: %w", reportDir, err)
+	reportDir, err := openSafeDir(absPath, ".alcatraz")
+	if err != nil {
+		return spawnOutcome{}, err
 	}
-	reportPath := filepath.Join(reportDir, "spawn-"+id+".md")
+	defer reportDir.Close()
+	reportName := "spawn-" + id + ".md"
+	reportPath := filepath.Join(reportDir.path, reportName)
 
 	runArgs := buildSpawnRunArgs(id, absPath, name, workdir, keep)
 	// Load nvm (node lives under it) then exec the agent with the task as a
@@ -259,7 +263,7 @@ func runSpawnTask(agent, model, task, absPath, name, workdir string, maxSpawns i
 	}
 
 	report := renderSpawnReport(id, agent, model, task, absPath, elapsed, exitCode, stdout.String(), stderr.String())
-	if err := os.WriteFile(reportPath, []byte(report), 0644); err != nil {
+	if err := reportDir.writeAtomic(reportName, []byte(report)); err != nil {
 		return spawnOutcome{}, fmt.Errorf("spawn finished but writing report failed: %w", err)
 	}
 	return spawnOutcome{id: id, reportPath: reportPath, reportText: report, exitCode: exitCode, elapsed: elapsed}, nil

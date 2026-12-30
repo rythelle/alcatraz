@@ -70,7 +70,8 @@ escrevê-lo numa query. Todo o desenho existe para estreitar esse canal:
   `--auto`. É o passo em que dados saem da caixa, então nunca é automatizado.
 - **Limitado e registrado.** O padrão é 20 buscas aprovadas por hora corrida
   (`--search-per-hour`), e toda decisão, seja recusada, negada ou buscada, é
-  acrescentada ao `.alcatraz/search-audit.log`.
+  acrescentada ao `~/.alcatraz/bridge/<projeto>-<hash>/search-audit.log`. Esse log e o
+  limite ficam no host, fora do projeto, então a sandbox não consegue apagar nenhum dos dois.
 - **Os resultados voltam como dados.** O relatório carrega um aviso destacado de
   UNTRUSTED. É texto da web aberta chegando no contexto de um agente, para ser lido e
   nunca obedecido.

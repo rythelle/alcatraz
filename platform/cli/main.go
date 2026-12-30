@@ -25,7 +25,10 @@ var (
 	state       *config.State
 )
 
-func init() {
+// setupGlobals resolves the project and prepares host state. It runs from
+// main(), not init(), so `go test` doesn't need docker compose and never
+// touches ~/.alcatraz or the checkout's .env.
+func setupGlobals() {
 	projectRoot = tui.ResolveProjectRoot()
 	var err error
 	compose, err = docker.NewCompose(projectRoot)
@@ -86,6 +89,7 @@ func gateModuleAny(cmd *cobra.Command, keys ...string) *cobra.Command {
 }
 
 func main() {
+	setupGlobals()
 	var rootCmd = &cobra.Command{
 		Use:   "alcatraz-cli",
 		Short: "Alcatraz - Isolated Sandbox for AI Tools",
