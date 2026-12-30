@@ -226,7 +226,7 @@ func EnsureBlock(projectRoot string) (bool, error) {
 		sep = "\n"
 	}
 	content += sep + block()
-	if err := os.WriteFile(envPath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(envPath, []byte(content), 0600); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -258,7 +258,7 @@ func SetInEnv(projectRoot, key string, on bool) error {
 		}
 		out += m.EnvVar() + "=" + boolStr(on) + "\n"
 	}
-	if err := os.WriteFile(envPath, []byte(out), 0644); err != nil {
+	if err := os.WriteFile(envPath, []byte(out), 0600); err != nil {
 		return err
 	}
 	// Export put the old value in this process's environment at start, and
