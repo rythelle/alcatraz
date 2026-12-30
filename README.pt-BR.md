@@ -326,7 +326,9 @@ Suas regras próprias vivem em `~/.alcatraz/guard-rules.yml`. O arquivo é monta
 leitura no backend** e recarregado a quente cerca de um segundo depois de salvo. Ele
 **nunca** é montado dentro da sandbox, então sua lista de segredos nunca viaja junto com o
 código. Se o YAML não fizer parse, o backend mantém a última versão válida e registra o
-problema, então a proteção nunca cai.
+problema, então a proteção nunca cai. Se ele já estiver quebrado quando o Guard sobe, não
+existe versão válida para manter: o Guard recusa requisições JSON com 415 até você corrigir
+o arquivo.
 
 O arquivo é criado sozinho no primeiro uso. Edite direto, ou gerencie pela CLI:
 

@@ -310,6 +310,11 @@ func (p *MITMProxy) sanitizeRequest(req *http.Request, host string) (string, err
 	if !IsJSON(contentType) {
 		return "", nil
 	}
+	if p.rules != nil {
+		if err := p.rules.Unusable(); err != nil {
+			return "", err
+		}
+	}
 
 	raw, err := io.ReadAll(io.LimitReader(req.Body, maxRequestBody+1))
 	req.Body.Close()

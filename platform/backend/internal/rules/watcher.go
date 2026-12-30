@@ -2,6 +2,7 @@ package rules
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -40,24 +41,42 @@ type Watcher struct {
 	mu         sync.Mutex
 	lastReload time.Time
 	lastError  string
+	// noValidSet is true while the file exists but has never parsed: there
+	// is no "last valid version" to fall back on, so requests must not run
+	// on an empty rule set as if the user had written none.
+	noValidSet atomic.Bool
 }
 
 // NewWatcher creates a watcher for path and loads the initial RuleSet
-// synchronously. A missing or invalid file still yields a usable (empty)
-// RuleSet so the Guard never starts with zero protection.
+// synchronously. A missing file yields an empty RuleSet (built-in patterns
+// only). An invalid one also yields an empty set, but Unusable reports it
+// until a valid version is saved, so the proxy can refuse requests instead of
+// silently dropping the user's rules, markers and strict mode.
 func NewWatcher(path string, log zerolog.Logger) *Watcher {
 	w := &Watcher{path: path, log: log}
 	rs, err := Load(path)
 	if err != nil {
-		log.Warn().Err(err).Str("path", path).Msg("guard rules: initial load failed, starting with empty rule set")
+		log.Error().Err(err).Str("path", path).Msg("guard rules: initial load failed — refusing JSON requests until the file is fixed")
 		rs = &RuleSet{}
 		w.lastError = err.Error()
+		w.noValidSet.Store(true)
 	}
 	w.base = rs
 	w.current.Store(rs)
 	w.lastReload = time.Now()
 	log.Info().Str("path", path).Int("rules", rs.RuleCount()).Bool("strict", rs.Strict).Msg("guard rules loaded")
 	return w
+}
+
+// Unusable returns an error while the rules file is invalid and no valid
+// version has been loaded since start. Nil otherwise.
+func (w *Watcher) Unusable() error {
+	if !w.noValidSet.Load() {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return fmt.Errorf("%s is invalid and no earlier version was loaded: %s", w.path, w.lastError)
 }
 
 // Current returns the active RuleSet. Never nil after NewWatcher.
@@ -137,6 +156,7 @@ func (w *Watcher) reload() {
 	w.current.Store(compose(rs, w.extraAllow))
 	w.lastReload = time.Now()
 	w.lastError = ""
+	w.noValidSet.Store(false)
 	w.log.Info().Str("path", w.path).Int("rules", rs.RuleCount()).Bool("strict", rs.Strict).Msg("rules_reloaded")
 }
 

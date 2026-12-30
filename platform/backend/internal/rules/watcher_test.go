@@ -74,3 +74,34 @@ func TestWatcher_HotReloadAndFailSafe(t *testing.T) {
 		t.Errorf("broken edit degraded rule set: RuleCount = %d, want 2 (last good)", w.Current().RuleCount())
 	}
 }
+
+// An invalid file at start has no "last valid version" to keep: Unusable
+// must say so (the proxy then refuses JSON requests) until a valid save.
+func TestWatcher_InvalidAtStartIsUnusableUntilFixed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "guard-rules.yml")
+	if err := os.WriteFile(path, []byte("redact: [ {name: a, literal: \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWatcher(path, zerolog.Nop())
+	if w.Unusable() == nil {
+		t.Fatal("invalid rules at start reported as usable")
+	}
+	if err := os.WriteFile(path, []byte("redact:\n  - name: a\n    literal: one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.reload()
+	if err := w.Unusable(); err != nil {
+		t.Fatalf("still unusable after a valid save: %v", err)
+	}
+	if w.Current().RuleCount() != 1 {
+		t.Fatalf("RuleCount = %d after fix", w.Current().RuleCount())
+	}
+}
+
+func TestWatcher_MissingFileIsUsable(t *testing.T) {
+	w := NewWatcher(filepath.Join(t.TempDir(), "none.yml"), zerolog.Nop())
+	if err := w.Unusable(); err != nil {
+		t.Fatalf("missing rules file treated as broken: %v", err)
+	}
+}

@@ -323,7 +323,8 @@ Your custom rules live in `~/.alcatraz/guard-rules.yml`. The file is mounted
 **read-only into the backend** and hot-reloaded within about a second of saving. It is
 **never** mounted into the sandbox, so your list of secrets never travels with your
 code. If the YAML fails to parse, the backend keeps the last valid version and logs the
-problem, so protection is never dropped.
+problem, so protection is never dropped. If it is already broken when Guard starts, there
+is no valid version to keep: Guard refuses JSON requests with a 415 until you fix the file.
 
 The file is created for you on first use. Edit it directly, or manage it from the CLI:
 
