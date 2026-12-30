@@ -310,10 +310,13 @@ func mappingScalar(m *yaml.Node, key string) string {
 
 // Mask hides most of a sensitive value for display — terminals leak too.
 func Mask(v string) string {
-	v = strings.TrimSpace(v)
-	if len(v) <= 4 {
-		return strings.Repeat("•", len(v))
+	r := []rune(strings.TrimSpace(v))
+	// Runes, not bytes (a byte slice split multi-byte characters), and short
+	// values are hidden entirely: showing 2+2 of 5 characters revealed most
+	// of them.
+	if len(r) <= 8 {
+		return strings.Repeat("•", len(r))
 	}
 	keep := 2
-	return v[:keep] + strings.Repeat("•", len(v)-2*keep) + v[len(v)-keep:]
+	return string(r[:keep]) + strings.Repeat("•", len(r)-2*keep) + string(r[len(r)-keep:])
 }
