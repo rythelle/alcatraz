@@ -1,0 +1,76 @@
+package proxy
+
+import (
+	"strings"
+	"testing"
+)
+
+const testGHToken = "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
+
+// A map keeps only the last of two equal keys, so the first value was never
+// scanned and the raw body (secret included) went upstream.
+func TestSanitizeJSON_DuplicateKeysAreAllScanned(t *testing.T) {
+	in := `{"text":"` + testGHToken + `","text":"hello"}`
+	r := SanitizeJSON(in, false)
+	if strings.Contains(r.Output, testGHToken) || !r.Modified {
+		t.Fatalf("secret in a duplicate key survived: %s", r.Output)
+	}
+	if strings.Count(r.Output, `"text"`) != 2 {
+		t.Fatalf("duplicate key dropped: %s", r.Output)
+	}
+}
+
+func TestSanitizeJSON_ObjectKeysAreScanned(t *testing.T) {
+	r := SanitizeJSON(`{"`+testGHToken+`":"x"}`, false)
+	if strings.Contains(r.Output, testGHToken) {
+		t.Fatalf("secret used as an object key survived: %s", r.Output)
+	}
+}
+
+// Re-serialising must not reorder keys (prompt caching keys on the exact
+// prefix), lose number precision or escape HTML characters.
+func TestSanitizeJSON_RewriteKeepsShape(t *testing.T) {
+	in := `{"z":1,"big":12345678901234567891,"f":1.50,"a":[true,null,"<b>&</b>"],"s":"` + testGHToken + `"}`
+	r := SanitizeJSON(in, false)
+	if !r.Modified {
+		t.Fatal("expected a redaction")
+	}
+	for _, want := range []string{`{"z":1,"big":12345678901234567891,"f":1.50,"a":[true,null,"<b>&</b>"],"s":"`} {
+		if !strings.HasPrefix(r.Output, want) {
+			t.Fatalf("shape changed:\n got %s\nwant prefix %s", r.Output, want)
+		}
+	}
+}
+
+func TestSanitizeJSON_UntouchedBodyIsByteIdentical(t *testing.T) {
+	in := "{ \"b\" : 2,\n \"a\": \"plain text\" }"
+	r := SanitizeJSON(in, false)
+	if r.Modified || r.Output != in {
+		t.Fatalf("clean body changed: %q", r.Output)
+	}
+}
+
+func TestSanitizeJSON_InvalidOrMultipleValuesFallBackToText(t *testing.T) {
+	for _, in := range []string{
+		`{"a":"` + testGHToken + `"} {"b":1}`,
+		`{"a":"` + testGHToken + `"`,
+		`not json ` + testGHToken,
+	} {
+		r := SanitizeJSON(in, false)
+		if strings.Contains(r.Output, testGHToken) {
+			t.Errorf("secret survived the text fallback: %q", r.Output)
+		}
+	}
+}
+
+func TestSanitizeJSON_NestedStructure(t *testing.T) {
+	in := `{"messages":[{"role":"user","content":[{"type":"text","text":"key ` + testGHToken + `"}]},{"role":"assistant","content":"ok"}],"n":[1,[2,[3]],{}]}`
+	r := SanitizeJSON(in, false)
+	if strings.Contains(r.Output, testGHToken) {
+		t.Fatalf("nested secret survived: %s", r.Output)
+	}
+	want := `{"messages":[{"role":"user","content":[{"type":"text","text":"key `
+	if !strings.HasPrefix(r.Output, want) || !strings.HasSuffix(r.Output, `"}]},{"role":"assistant","content":"ok"}],"n":[1,[2,[3]],{}]}`) {
+		t.Fatalf("structure changed: %s", r.Output)
+	}
+}

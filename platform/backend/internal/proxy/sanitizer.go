@@ -1,9 +1,12 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -290,45 +293,159 @@ func SanitizeJSONWithRules(rawJSON string, rs *rules.RuleSet, dryRun bool) Sanit
 }
 
 func sanitizeJSON(rawJSON string, rs *rules.RuleSet, v *Vault, dryRun bool) SanitizeResult {
-	var data interface{}
-	if err := json.Unmarshal([]byte(rawJSON), &data); err != nil {
-		out, detections, modified := sanitizePipeline(rawJSON, rs, v, dryRun)
+	out, detections, modified, err := rewriteJSONStrings(rawJSON, func(s string) (string, []Detection, bool) {
+		return sanitizePipeline(s, rs, v, dryRun)
+	})
+	if err != nil {
+		// Not a single valid JSON value: treat it as one text blob so the
+		// pipeline still applies.
+		text, dets, mod := sanitizePipeline(rawJSON, rs, v, dryRun)
 		output := rawJSON
-		if modified && !dryRun {
-			output = out
+		if mod && !dryRun {
+			output = text
 		}
-		return SanitizeResult{Output: output, Detections: detections, Modified: modified}
+		return SanitizeResult{Output: output, Detections: dets, Modified: mod}
 	}
-
-	sanitized, detections, modified := sanitizeValue(data, rs, v, dryRun)
-
 	output := rawJSON
 	if modified && !dryRun {
-		result, err := json.Marshal(sanitized)
-		if err != nil {
-			return SanitizeResult{Output: rawJSON}
-		}
-		output = string(result)
+		output = out
 	}
-
-	return SanitizeResult{
-		Output:     output,
-		Detections: detections,
-		Modified:   modified,
-	}
+	return SanitizeResult{Output: output, Detections: detections, Modified: modified}
 }
 
-func sanitizeValue(obj interface{}, rs *rules.RuleSet, v *Vault, dryRun bool) (interface{}, []Detection, bool) {
-	switch val := obj.(type) {
-	case string:
-		return sanitizePipeline(val, rs, v, dryRun)
-	case map[string]interface{}:
-		return sanitizeMap(val, rs, v, dryRun)
-	case []interface{}:
-		return sanitizeSlice(val, rs, v, dryRun)
-	default:
-		return obj, nil, false
+// rewriteJSONStrings runs fn over every string in a JSON document, object
+// keys included, and rebuilds the document token by token. Unlike a decode
+// into map[string]any it keeps duplicate keys (a map keeps only the last one,
+// so {"text":"<secret>","text":"hi"} used to be judged clean and forwarded
+// raw), key order (which prompt caching depends on) and number precision.
+// It returns an error for anything that isn't exactly one JSON value.
+func rewriteJSONStrings(raw string, fn func(string) (string, []Detection, bool)) (string, []Detection, bool, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+
+	type frame struct {
+		obj     bool
+		n       int
+		wantKey bool
 	}
+	var (
+		b          strings.Builder
+		stack      []frame
+		detections []Detection
+		modified   bool
+		topLevel   int
+	)
+	b.Grow(len(raw))
+
+	writeString := func(s string) error {
+		out, dets, mod := fn(s)
+		if mod {
+			modified = true
+			detections = append(detections, dets...)
+			s = out
+		}
+		enc, err := marshalNoHTMLEscape(s)
+		if err != nil {
+			return err
+		}
+		b.Write(enc)
+		return nil
+	}
+	// beforeValue writes the separator a value needs and updates its parent.
+	beforeValue := func() error {
+		if len(stack) == 0 {
+			topLevel++
+			if topLevel > 1 {
+				return fmt.Errorf("more than one top-level JSON value")
+			}
+			return nil
+		}
+		f := &stack[len(stack)-1]
+		if f.obj {
+			f.wantKey = true
+			f.n++
+			return nil
+		}
+		if f.n > 0 {
+			b.WriteByte(',')
+		}
+		f.n++
+		return nil
+	}
+
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", nil, false, err
+		}
+		switch t := tok.(type) {
+		case json.Delim:
+			switch t {
+			case '{', '[':
+				if err := beforeValue(); err != nil {
+					return "", nil, false, err
+				}
+				b.WriteByte(byte(t))
+				stack = append(stack, frame{obj: t == '{', wantKey: t == '{'})
+			default:
+				stack = stack[:len(stack)-1]
+				b.WriteByte(byte(t))
+			}
+		case string:
+			if n := len(stack); n > 0 && stack[n-1].obj && stack[n-1].wantKey {
+				f := &stack[n-1]
+				if f.n > 0 {
+					b.WriteByte(',')
+				}
+				if err := writeString(t); err != nil {
+					return "", nil, false, err
+				}
+				b.WriteByte(':')
+				f.wantKey = false
+				continue
+			}
+			if err := beforeValue(); err != nil {
+				return "", nil, false, err
+			}
+			if err := writeString(t); err != nil {
+				return "", nil, false, err
+			}
+		case json.Number:
+			if err := beforeValue(); err != nil {
+				return "", nil, false, err
+			}
+			b.WriteString(t.String())
+		case bool:
+			if err := beforeValue(); err != nil {
+				return "", nil, false, err
+			}
+			b.WriteString(strconv.FormatBool(t))
+		case nil:
+			if err := beforeValue(); err != nil {
+				return "", nil, false, err
+			}
+			b.WriteString("null")
+		}
+	}
+	if topLevel != 1 || len(stack) != 0 {
+		return "", nil, false, fmt.Errorf("incomplete JSON document")
+	}
+	return b.String(), detections, modified, nil
+}
+
+// marshalNoHTMLEscape encodes s as a JSON string without turning <, > and &
+// into \u escapes, so untouched text keeps its original form.
+func marshalNoHTMLEscape(s string) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(s); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
 // sanitizePipeline runs the ordered six-step Guard pipeline over a single
@@ -442,36 +559,6 @@ func sanitizePipeline(text string, rs *rules.RuleSet, v *Vault, dryRun bool) (st
 	}
 
 	return text, detections, len(detections) > 0
-}
-
-func sanitizeMap(m map[string]interface{}, rs *rules.RuleSet, v *Vault, dryRun bool) (map[string]interface{}, []Detection, bool) {
-	allDetections := make([]Detection, 0)
-	modified := false
-	result := make(map[string]interface{}, len(m))
-
-	for k, val := range m {
-		newV, dets, mod := sanitizeValue(val, rs, v, dryRun)
-		allDetections = append(allDetections, dets...)
-		modified = modified || mod
-		result[k] = newV
-	}
-
-	return result, allDetections, modified
-}
-
-func sanitizeSlice(s []interface{}, rs *rules.RuleSet, v *Vault, dryRun bool) ([]interface{}, []Detection, bool) {
-	allDetections := make([]Detection, 0)
-	modified := false
-	result := make([]interface{}, len(s))
-
-	for i, item := range s {
-		newItem, dets, mod := sanitizeValue(item, rs, v, dryRun)
-		allDetections = append(allDetections, dets...)
-		modified = modified || mod
-		result[i] = newItem
-	}
-
-	return result, allDetections, modified
 }
 
 func IsJSON(contentType string) bool {
