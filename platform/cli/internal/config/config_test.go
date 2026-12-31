@@ -99,3 +99,34 @@ func TestStateFileIsParsedNeverExecuted(t *testing.T) {
 		t.Fatal("the state file's contents were executed")
 	}
 }
+
+func TestLoadEnvWorkspace(t *testing.T) {
+	root := t.TempDir()
+	if got := LoadEnvWorkspace(root); got != "" {
+		t.Errorf("no .env -> %q", got)
+	}
+	for body, want := range map[string]string{
+		"ALCATRAZ_WORKSPACE=/abs/project\n": "/abs/project",
+		"ALCATRAZ_WORKSPACE=project\n":      filepath.Join(root, "project"),
+		"OTHER_VAR=value\n":                 "",
+	} {
+		if err := os.WriteFile(filepath.Join(root, ".env"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := LoadEnvWorkspace(root); got != want {
+			t.Errorf("%q -> %q, want %q", body, got, want)
+		}
+	}
+}
+
+func TestSetWorkspaceRoundTrips(t *testing.T) {
+	t.Setenv("ALCATRAZ_WORKSPACE", "")
+	os.Unsetenv("ALCATRAZ_WORKSPACE")
+	s := NewState(t.TempDir())
+	if err := s.SetWorkspace("/w/p"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GetWorkspace(); got != "/w/p" {
+		t.Errorf("GetWorkspace = %q", got)
+	}
+}

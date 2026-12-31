@@ -101,8 +101,8 @@ func gateModuleAny(cmd *cobra.Command, keys ...string) *cobra.Command {
 	return cmd
 }
 
-func main() {
-	setupGlobals()
+// newRootCmd builds the command tree (the globals must already be set up).
+func newRootCmd() *cobra.Command {
 	var rootCmd = &cobra.Command{
 		SilenceErrors: true,
 		Use:           "alcatraz-cli",
@@ -141,7 +141,12 @@ for managing the Alcatraz isolated sandbox for AI tools.`,
 		modulesCmd(),
 		tuiCmd(),
 	)
+	return rootCmd
+}
 
+func main() {
+	setupGlobals()
+	rootCmd := newRootCmd()
 	if err := rootCmd.Execute(); err != nil {
 		var ec exitCode
 		if errors.As(err, &ec) {
