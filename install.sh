@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # Alcatraz installer
 # Usage:
-#   git clone https://github.com/USER/alcatraz && cd alcatraz && ./install.sh
-#   To update: git pull && ./install.sh (rebuilds the CLI)
+#   curl -fsSL https://raw.githubusercontent.com/rythelle/alcatraz/main/install.sh | bash
+#       downloads the latest release binary, verifies it against checksums.txt
+#       and installs it into ~/.local/bin (or $BIN_DIR). Run it again to update.
+#   ./install.sh --from-source     (contributors) build the CLI with local Go
+#       and link it; update with: git pull && ./install.sh --from-source
+#
+# Environment: BIN_DIR (install dir), ALCATRAZ_RELEASE_URL (release asset base
+# URL; default: the latest GitHub release).
 
 set -euo pipefail
 
-SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)"
 BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
 BIN_LINK="$BIN_DIR/alcatraz"
+RELEASE_URL="${ALCATRAZ_RELEASE_URL:-https://github.com/rythelle/alcatraz/releases/latest/download}"
 
 RED=$'\033[0;31m'
 GREEN=$'\033[0;32m'
@@ -22,10 +29,15 @@ log_warn()    { echo -e "${YELLOW}[WARN]${NC} $1"; }
 log_error()   { echo -e "${RED}[✗]${NC} $1" >&2; }
 
 check_deps() {
+    local mode="$1"
     local missing=()
-    command -v git    &>/dev/null || missing+=("git")
     command -v docker &>/dev/null || missing+=("docker")
-    command -v go     &>/dev/null || missing+=("go")
+    if [ "$mode" = source ]; then
+        command -v git &>/dev/null || missing+=("git")
+        command -v go  &>/dev/null || missing+=("go")
+    else
+        command -v curl &>/dev/null || missing+=("curl")
+    fi
 
     if [ ${#missing[@]} -gt 0 ]; then
         log_error "Missing required dependencies: ${missing[*]}"
@@ -41,7 +53,7 @@ check_deps() {
         exit 1
     fi
 
-    log_success "Dependencies OK (git, docker, go)"
+    log_success "Dependencies OK"
 }
 
 build_cli() {
@@ -71,6 +83,56 @@ link_binary() {
     log_success "Linked: $BIN_LINK -> $SOURCE_DIR/platform/cli/alcatraz-cli"
 }
 
+detect_asset() {
+    local os arch
+    case "$(uname -s)" in
+        Linux)  os=linux ;;
+        Darwin) os=darwin ;;
+        *) log_error "Unsupported OS: $(uname -s). Use --from-source, or download the Windows build from the releases page."; exit 1 ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64)  arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        *) log_error "Unsupported architecture: $(uname -m)"; exit 1 ;;
+    esac
+    echo "alcatraz-$os-$arch"
+}
+
+sha256_of() {
+    if command -v sha256sum &>/dev/null; then sha256sum "$1" | cut -d' ' -f1
+    else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+# Downloads the release binary, verifies it, and only then installs it.
+download_binary() {
+    local asset tmp want got
+    asset="$(detect_asset)"
+    tmp="$(mktemp -d)"
+    DL_TMP="$tmp"
+    trap 'rm -rf "${DL_TMP:-}"' EXIT
+
+    log_info "Downloading $asset..."
+    curl -fsSL -o "$tmp/$asset" "$RELEASE_URL/$asset" || { log_error "Could not download $RELEASE_URL/$asset"; exit 1; }
+    curl -fsSL -o "$tmp/checksums.txt" "$RELEASE_URL/checksums.txt" || { log_error "Could not download checksums.txt"; exit 1; }
+
+    want="$(awk -v n="$asset" '$2 == n || $2 == "*" n {print $1; exit}' "$tmp/checksums.txt")"
+    if [ -z "$want" ]; then
+        log_error "checksums.txt has no entry for $asset: nothing was installed."
+        exit 1
+    fi
+    got="$(sha256_of "$tmp/$asset")"
+    if [ "$want" != "$got" ]; then
+        log_error "Checksum mismatch for $asset: nothing was installed."
+        exit 1
+    fi
+    log_success "Checksum verified"
+
+    mkdir -p "$BIN_DIR"
+    install -m 755 "$tmp/$asset" "$BIN_DIR/.alcatraz.new"
+    mv -f "$BIN_DIR/.alcatraz.new" "$BIN_LINK"
+    log_success "Installed: $BIN_LINK"
+}
+
 add_to_path() {
     if [[ ":$PATH:" == *":$BIN_DIR:"* ]]; then
         log_success "$BIN_DIR already in PATH"
@@ -96,14 +158,27 @@ add_to_path() {
 }
 
 main() {
+    local mode=download
+    for arg in "$@"; do
+        case "$arg" in
+            --from-source) mode=source ;;
+            -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]:-$0}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+            *) log_error "Unknown option: $arg"; exit 1 ;;
+        esac
+    done
+
     echo ""
     echo -e "${BLUE}  Alcatraz Installer${NC}"
-    echo -e "  Installed from: $SOURCE_DIR"
     echo ""
 
-    check_deps
-    build_cli
-    link_binary
+    check_deps "$mode"
+    if [ "$mode" = source ]; then
+        echo -e "  Installed from: $SOURCE_DIR"
+        build_cli
+        link_binary
+    else
+        download_binary
+    fi
     add_to_path
 
     echo ""
@@ -117,8 +192,12 @@ main() {
     echo "    alcatraz save myapp /path/to/your/project"
     echo "    alcatraz list"
     echo ""
-    echo "  To update later:"
-    echo "    git -C $SOURCE_DIR pull && $SOURCE_DIR/install.sh"
+    if [ "$mode" = source ]; then
+        echo "  To update later:"
+        echo "    git -C $SOURCE_DIR pull && $SOURCE_DIR/install.sh --from-source"
+    else
+        echo "  To update later: run the installer again."
+    fi
     echo ""
 }
 
