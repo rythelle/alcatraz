@@ -87,6 +87,20 @@ files, so it gets the instruction only (through `AGENTS.md`).
 active task in `Context/sessions.tsv`. The TUI Sessions screen uses that to title the
 session with the task's name.
 
+## Trust boundary
+
+The whole vault is mounted read-write in the sandbox, because one container can hold
+several projects and Mega Brain moves between them. So an agent working in any project
+can read and change the memory of every project in the vault, and the `_global`
+preferences, which are injected into every session of every project. A prompt injection
+that lands in one repository can therefore leave instructions in memory that later
+sessions, in other projects too, will read as your preferences.
+
+If you work on repositories you don't trust alongside ones you do, give them separate
+vaults: run the untrusted ones from another Alcatraz checkout (or with another `.env`)
+whose `AI_CONTEXT_PATH` points somewhere else. Review `_global/` from time to time; it
+is plain markdown.
+
 ## Related `.env` settings
 
 | Variable | Default | Description |

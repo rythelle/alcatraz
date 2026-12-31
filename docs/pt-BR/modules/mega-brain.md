@@ -93,6 +93,20 @@ guarda a memória nativa num banco de dados, não em arquivos, então recebe só
 vinculado à tarefa ativa em `Context/sessions.tsv`. A tela Sessions da TUI usa isso para
 dar à sessão o nome da tarefa.
 
+## Fronteira de confiança
+
+O vault inteiro é montado com leitura e escrita no sandbox, porque um container pode ter
+vários projetos e o Mega Brain transita entre eles. Assim, um agente trabalhando em
+qualquer projeto consegue ler e alterar a memória de todos os projetos do vault, e as
+preferências em `_global`, que são injetadas em toda sessão de todo projeto. Uma prompt
+injection que chegue por um repositório pode, então, deixar instruções na memória que
+sessões futuras, inclusive em outros projetos, vão ler como se fossem suas preferências.
+
+Se você trabalha com repositórios em que não confia ao lado dos que confia, use vaults
+separados: rode os não confiáveis a partir de outro checkout do Alcatraz (ou com outro
+`.env`) cujo `AI_CONTEXT_PATH` aponte para outro lugar. Revise `_global/` de vez em quando;
+é markdown puro.
+
 ## Configurações relacionadas no `.env`
 
 | Variável | Padrão | Descrição |
