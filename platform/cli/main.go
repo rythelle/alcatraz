@@ -151,6 +151,10 @@ for managing the Alcatraz isolated sandbox for AI tools.`,
 	)
 
 	if err := rootCmd.Execute(); err != nil {
+		var ec exitCode
+		if errors.As(err, &ec) {
+			os.Exit(int(ec)) // the command already said what went wrong
+		}
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -446,9 +450,10 @@ func removeCmd() *cobra.Command {
 
 func execCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "exec 'command'",
-		Short: "Run a command inside the container",
-		Args:  cobra.MinimumNArgs(1),
+		Use:          "exec 'command'",
+		Short:        "Run a command inside the container",
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			command := strings.Join(args, " ")
 			checkpoint.Auto(projectRoot, "auto: before exec")
@@ -456,7 +461,12 @@ func execCmd() *cobra.Command {
 			c := compose.Exec("alcatraz", command, envArgs...)
 			c.Stdout = os.Stdout
 			c.Stderr = os.Stderr
-			return c.Run()
+			limit := execTimeout()
+			fmt.Printf("[INFO] Running: %s\n[INFO] Timeout: %ds\n", command, int(limit.Seconds()))
+			if code := runBounded(c, limit, os.Stdout, os.Stderr); code != 0 {
+				return exitCode(code)
+			}
+			return nil
 		},
 	}
 }
