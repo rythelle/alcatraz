@@ -98,6 +98,18 @@ rm -rf "$T/proj/.git"
 alc checkpoint "x"
 expect "refuses without .git" "1" "$(grep -c 'Not a git repository' "$T/out")"
 
+echo "state file is parsed, not sourced:"
+mkdir -p "$T/My Proj"
+git -C "$T/My Proj" init -q
+echo x > "$T/My Proj/f"
+printf 'ALCATRAZ_WORKSPACE=%s\n' "$T/My Proj" > "$T/alc/.alcatraz-state"
+HOME="$T/home" PATH="$T/bin:$PATH" bash "$T/alc/alcatraz.sh" checkpoint "spaced" >"$T/out" 2>&1
+expect "workspace with a space works" "0" "$?"
+expect "it snapshots that workspace" "1" "$(grep -c 'Checkpoint created' "$T/out")"
+printf 'ALCATRAZ_WORKSPACE=%s\n' "$T/a\$(touch $T/PWNED_state)b" > "$T/alc/.alcatraz-state"
+HOME="$T/home" PATH="$T/bin:$PATH" bash "$T/alc/alcatraz.sh" checkpoints >/dev/null 2>&1
+expect "\$(...) in the state file does not run" "" "$(ls "$T" | grep PWNED)"
+
 echo
 echo "checkpoints: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

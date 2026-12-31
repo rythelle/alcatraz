@@ -195,9 +195,13 @@ save_workspace() {
 }
 
 load_workspace() {
+    # Parsed, never sourced: a workspace path with a space ran its second word
+    # as a command (and hid the failure), and one with $(...) ran it on the
+    # host. The Go CLI writes the same one-line format.
     if [ -f "$STATE_FILE" ]; then
-        # shellcheck disable=SC1090
-        source "$STATE_FILE"
+        local val
+        val="$(grep -m1 '^ALCATRAZ_WORKSPACE=' "$STATE_FILE" | cut -d'=' -f2-)" || true
+        [ -n "$val" ] && ALCATRAZ_WORKSPACE="$val"
     fi
     export ALCATRAZ_WORKSPACE="${ALCATRAZ_WORKSPACE:-$SCRIPT_DIR/project}"
     export ALCATRAZ_PROJECT_NAME="$(basename "$ALCATRAZ_WORKSPACE")"
