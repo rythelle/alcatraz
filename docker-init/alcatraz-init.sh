@@ -64,8 +64,17 @@ install_agent() {   # <dest> <model>
         echo "[alcatraz-init] $dest exists and is not ours — left alone"
         return 0
     fi
+    # The model lands in YAML frontmatter, and used to be spliced into a sed
+    # script, where a '|' let it add sed flags (GNU 'e' runs a command) and a
+    # newline let it add frontmatter keys. Model ids are plain tokens.
+    if ! [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$ ]]; then
+        echo "[alcatraz-init] routing model '$(printf '%q' "$model")' is not a model id — agent not installed"
+        return 0
+    fi
     mkdir -p "$(dirname "$dest")" || return 0
-    sed "s|{{MODEL}}|$model|g" "$tmpl" > "$dest.tmp" && mv "$dest.tmp" "$dest"
+    local body
+    body="$(cat "$tmpl")" || return 0
+    printf '%s\n' "${body//\{\{MODEL\}\}/$model}" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 }
 
 remove_agent() {

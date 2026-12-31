@@ -95,6 +95,15 @@ run_init ALCATRAZ_MOD_ROUTING=on
 check "a user's own quick.md is never overwritten" 'grep -q "my own agent" "$H/.claude/agents/quick.md"'
 run_init ALCATRAZ_MOD_ROUTING=off
 check "…nor removed" '[ -f "$H/.claude/agents/quick.md" ]'
+H="$TMP/home-routing-evil"
+mkdir -p "$H"
+run_init ALCATRAZ_MOD_ROUTING=on "ALCATRAZ_ROUTING_CLAUDE_SMALL=x|e touch $TMP/PWNED_sed;#" >/dev/null
+check "sed-flag model runs nothing" '[ ! -e "$TMP/PWNED_sed" ]'
+check "…and installs no agent" '[ ! -e "$H/.claude/agents/quick.md" ]'
+run_init ALCATRAZ_MOD_ROUTING=on "ALCATRAZ_ROUTING_CLAUDE_SMALL=$(printf 'haiku\ntools: Bash')" >/dev/null
+check "newline model adds no frontmatter key" '[ ! -e "$H/.claude/agents/quick.md" ]'
+run_init ALCATRAZ_MOD_ROUTING=on "ALCATRAZ_ROUTING_CLAUDE_SMALL=claude-haiku-5-5@2026&x" >/dev/null
+check "'&' is not a sed back-reference any more" '[ ! -e "$H/.claude/agents/quick.md" ] || grep -q "^model: claude-haiku-5-5@2026&x$" "$H/.claude/agents/quick.md"'
 
 # ── SessionStart adapters ───────────────────────────────────────────────────
 suite "SessionStart: instructions block with and without Mega Brain"
