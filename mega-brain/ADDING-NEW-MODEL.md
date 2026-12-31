@@ -110,7 +110,7 @@ adapt to the model's style. **Required content:**
 
 | Command | When to use |
 |---|---|
-| `mega-brain remember preference "name" ["txt"]` | User preference (GLOBAL partition) |
+| `mega-brain remember preference "name" ["txt"]` | User preference (GLOBAL partition; read-only in the sandbox, so fails there) |
 | `mega-brain remember <pattern\|decision\|gotcha\|note> "name" ["txt"]` | Project memory |
 | `mega-brain task "name"` | Start/resume a task |
 | `mega-brain done ["learnings separated by ;"]` | Finish a task |

@@ -33,7 +33,7 @@ mega-brain remember pattern "nome"             # salva um padrão de código/des
 mega-brain remember decision "nome"            # salva uma decisão arquitetural
 mega-brain remember gotcha "nome"              # salva uma pegadinha/armadilha
 mega-brain remember note "nome"                # salva uma nota geral
-mega-brain remember preference "nome"          # salva uma preferência (vai para a partição global)
+mega-brain remember preference "nome"          # salva uma preferência (partição global; só no host, só leitura no sandbox)
 mega-brain done ["aprendizado 1; aprendizado 2"]  # encerra a tarefa e salva os aprendizados
 mega-brain search "termo"                      # busca no vault (projeto + global) sob demanda
 mega-brain handoff "resumo; próximos passos"   # handoff de fim de sessão (injetado na próxima)
@@ -95,17 +95,26 @@ dar à sessão o nome da tarefa.
 
 ## Fronteira de confiança
 
-O vault inteiro é montado com leitura e escrita no sandbox, porque um container pode ter
-vários projetos e o Mega Brain transita entre eles. Assim, um agente trabalhando em
-qualquer projeto consegue ler e alterar a memória de todos os projetos do vault, e as
-preferências em `_global`, que são injetadas em toda sessão de todo projeto. Uma prompt
-injection que chegue por um repositório pode, então, deixar instruções na memória que
-sessões futuras, inclusive em outros projetos, vão ler como se fossem suas preferências.
+O sandbox nunca vê o vault inteiro. A pasta do vault dentro dele é um tmpfs vazio e só
+leitura, e o Alcatraz monta por cima apenas:
 
-Se você trabalha com repositórios em que não confia ao lado dos que confia, use vaults
-separados: rode os não confiáveis a partir de outro checkout do Alcatraz (ou com outro
-`.env`) cujo `AI_CONTEXT_PATH` aponte para outro lugar. Revise `_global/` de vez em quando;
-é markdown puro.
+- a **pasta de cada projeto montado**, com leitura e escrita (`<vault>/<projeto>`, ou
+  `<vault>/<MEGABRAIN_GROUP_DIR>/<projeto>` para repositórios agrupados);
+- o **`_global`**, só leitura.
+
+Assim, um agente trabalhando num projeto não consegue ler nem alterar a memória de outro
+projeto, nem plantar instruções nas preferências de `_global`, que todo projeto carrega. Por
+isso, dentro do sandbox, o `mega-brain remember preference` recusa e explica o motivo:
+adicione preferências globais no host, em `<AI_CONTEXT_PATH>/_global/preferences/` (markdown
+puro). Um projeto adicionado depois do start ganha a pasta dele no próximo restart, assim
+como os arquivos; até lá, os comandos de memória dele falham com uma mensagem clara em vez
+de gravar num lugar que se perde.
+
+Projetos montados **juntos** no mesmo container ainda dividem a mesma zona de confiança:
+cada um alcança os arquivos dos outros e, portanto, as pastas deles. Rode repositórios em
+que você não confia numa sessão separada, não ao lado dos que confia. Uma pasta de projeto
+chamada `_global`, ou com o mesmo nome de `MEGABRAIN_GROUP_DIR`, é recusada no start, porque
+a pasta dela seria a global ou a do grupo. Revise `_global/` de vez em quando.
 
 ## Configurações relacionadas no `.env`
 

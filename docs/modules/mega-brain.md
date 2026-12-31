@@ -28,7 +28,7 @@ mega-brain remember pattern "name"             # save a code/design pattern
 mega-brain remember decision "name"            # save an architectural decision
 mega-brain remember gotcha "name"              # save a gotcha or pitfall
 mega-brain remember note "name"                # save a general note
-mega-brain remember preference "name"          # save a preference (writes to global partition)
+mega-brain remember preference "name"          # save a preference (global partition; host only, read-only in the sandbox)
 mega-brain done ["learning 1; learning 2"]     # finish a task and save learnings
 mega-brain search "term"                       # grep the vault (project + global) on demand
 mega-brain handoff "summary; next steps"       # end-of-session handoff (injected next session)
@@ -89,17 +89,25 @@ session with the task's name.
 
 ## Trust boundary
 
-The whole vault is mounted read-write in the sandbox, because one container can hold
-several projects and Mega Brain moves between them. So an agent working in any project
-can read and change the memory of every project in the vault, and the `_global`
-preferences, which are injected into every session of every project. A prompt injection
-that lands in one repository can therefore leave instructions in memory that later
-sessions, in other projects too, will read as your preferences.
+The sandbox never sees the whole vault. Its vault folder is an empty, read-only tmpfs, and
+Alcatraz binds on top of it only:
 
-If you work on repositories you don't trust alongside ones you do, give them separate
-vaults: run the untrusted ones from another Alcatraz checkout (or with another `.env`)
-whose `AI_CONTEXT_PATH` points somewhere else. Review `_global/` from time to time; it
-is plain markdown.
+- each **mounted project's own folder**, read-write (`<vault>/<project>`, or
+  `<vault>/<MEGABRAIN_GROUP_DIR>/<project>` for grouped repos);
+- **`_global`**, read-only.
+
+So an agent working in one project cannot read or change another project's memory, and
+cannot plant instructions in the `_global` preferences that every project loads. Inside the
+sandbox, `mega-brain remember preference` therefore refuses and says why: add global
+preferences on the host, in `<AI_CONTEXT_PATH>/_global/preferences/` (plain markdown). A
+project added after start gets its folder at the next restart, like its files; until then
+its memory commands fail with a clear message instead of writing somewhere that is lost.
+
+Projects mounted **together** in one container still share a trust zone: each can reach the
+others' files and so their folders. Run repositories you don't trust in a separate session,
+not alongside the ones you do. A project folder named `_global`, or named like
+`MEGABRAIN_GROUP_DIR`, is refused at start, since its folder would be the global or group
+one. Review `_global/` from time to time.
 
 ## Related `.env` settings
 

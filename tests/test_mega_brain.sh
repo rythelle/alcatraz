@@ -488,6 +488,39 @@ assert_contains "pause-all says the module is off" "$_off_out" "Mega Brain is of
 assert_eq "pause-all created no vault folder" "$([ -e "$TMPDIR_BRAIN/proj-module-off" ] && echo yes || echo no)" "no"
 detect_project() { echo "testproject"; }
 
+# --- Sandbox vault layout: read-only root and _global, rw project folder ---
+suite "sandbox vault layout (per-project mounts)"
+if [ "$(id -u)" -eq 0 ]; then
+    _ok "skipped as root (permissions are not enforced)"
+else
+    _sv="$TMPDIR_BRAIN/sandbox-vault"
+    mkdir -p "$_sv/proj-sb" "$_sv/_global/preferences" "$_sv/_global/Memory"
+    printf 'use tabs\n' > "$_sv/_global/preferences/style.md"
+    chmod 555 "$_sv/_global/preferences" "$_sv/_global/Memory" "$_sv/_global" "$_sv"
+    (
+        CONTEXT_BASE="$_sv"
+        detect_project() { echo "proj-sb"; }
+        cmd_remember note "first note" "hello" >/dev/null 2>&1
+    )
+    assert_file_exists "mounted project: notes still saved" "$_sv/proj-sb/Memory/notes/first-note.md"
+    out_sb="$( CONTEXT_BASE="$_sv"; detect_project() { echo "proj-sb"; }; cmd_context_md 2>&1 )"
+    assert_contains "read-only _global still loaded" "$out_sb" "use tabs"
+    out_pref="$( CONTEXT_BASE="$_sv"; detect_project() { echo "proj-sb"; }; cmd_remember preference "x" "y" 2>&1 )"
+    assert_exit_nonzero "preference refused while _global is read-only" $?
+    assert_contains "preference refusal explains why" "$out_pref" "read-only in the sandbox"
+    out_un="$( CONTEXT_BASE="$_sv"; detect_project() { echo "not-mounted"; }; cmd_remember note "n" "c" 2>&1 )"
+    assert_exit_nonzero "unmounted project cannot write" $?
+    assert_contains "unmounted project gets a clear message" "$out_un" "only projects mounted by Alcatraz"
+    _sb_native="$TMPDIR_BRAIN/sb-home/.claude/projects/-workspace-projects-proj-sb/memory"
+    mkdir -p "$_sb_native"; printf 'n\n' > "$_sb_native/a.md"
+    ( CONTEXT_BASE="$_sv"; detect_project() { echo "proj-sb"; }; cmd_bridge_native "$_sb_native" ) >/dev/null 2>&1
+    if [ -L "$_sb_native" ] && [ "$(readlink "$_sb_native")" = "$_sv/proj-sb/native" ]; then
+        _ok "bridge works with a read-only vault root"
+    else _fail "bridge works with a read-only vault root"; fi
+    chmod -R u+w "$_sv"
+fi
+detect_project() { echo "testproject"; }
+
 # --- Result ---
 echo ""
 echo "========================================"

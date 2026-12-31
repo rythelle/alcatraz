@@ -19,8 +19,10 @@ Read and internalize the result before responding. New projects are auto-initial
 ## Auto-save - save without being asked
 
 ```bash
-# User preference -> GLOBAL partition (applies to all projects)
-mega-brain remember preference "name" "content"
+# User preference: the GLOBAL partition is read-only in the sandbox (one project
+# must not rewrite what every project loads). Save it for this project and tell
+# the user they can add it on the host under <vault>/_global/preferences/.
+mega-brain remember note "pref-name" "content"
 
 # Current project memory
 mega-brain remember pattern  "name" "description"

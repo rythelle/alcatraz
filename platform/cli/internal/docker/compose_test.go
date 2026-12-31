@@ -7,7 +7,16 @@ import (
 	"testing"
 )
 
+// isolateVault keeps the developer's own vault settings out of the tests.
+func isolateVault(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"AI_CONTEXT_PATH", "MEGABRAIN_GROUP_PREFIX", "MEGABRAIN_GROUP_DIR"} {
+		t.Setenv(k, "")
+	}
+}
+
 func TestGenerateOverrideRefusesNameCollision(t *testing.T) {
+	isolateVault(t)
 	root := t.TempDir()
 	c := &Compose{ProjectRoot: root, OverrideFile: filepath.Join(root, "override.yml")}
 	a, b := filepath.Join(root, "work", "api"), filepath.Join(root, "oss", "api")
@@ -21,6 +30,7 @@ func TestGenerateOverrideRefusesNameCollision(t *testing.T) {
 }
 
 func TestGenerateOverrideQuotesPaths(t *testing.T) {
+	isolateVault(t)
 	root := t.TempDir()
 	c := &Compose{ProjectRoot: root, OverrideFile: filepath.Join(root, "override.yml")}
 	odd := filepath.Join(root, "My Proj: x\n  privileged: true")
@@ -47,5 +57,60 @@ func TestMountedFromComparesTheSource(t *testing.T) {
 	}
 	if mountedFrom(inspect, "/workspace/projects/web", "/home/u/web") {
 		t.Fatal("an unmounted project counted as mounted")
+	}
+}
+
+// The sandbox gets each mounted project's vault folder (rw) and _global (ro),
+// never the vault root: other projects' memory stays out of reach.
+func TestGenerateOverrideMountsOnlyProjectVaults(t *testing.T) {
+	isolateVault(t)
+	root := t.TempDir()
+	vault := filepath.Join(t.TempDir(), "vault")
+	t.Setenv("AI_CONTEXT_PATH", vault)
+	t.Setenv("MEGABRAIN_GROUP_PREFIX", "acme-")
+	t.Setenv("MEGABRAIN_GROUP_DIR", "acme")
+	c := &Compose{ProjectRoot: root, OverrideFile: filepath.Join(root, "override.yml")}
+	api, web := filepath.Join(root, "api"), filepath.Join(root, "acme-web")
+	if err := c.GenerateOverride(api, []string{web}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(c.OverrideFile)
+	out := string(b)
+	want := []string{
+		bindVolume(filepath.Join(vault, "api"), VaultMount+"/api", false),
+		bindVolume(filepath.Join(vault, "acme", "acme-web"), VaultMount+"/acme/acme-web", false),
+		bindVolume(filepath.Join(vault, "_global"), VaultMount+"/_global", true),
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing mount:\n%s\nin:\n%s", w, out)
+		}
+	}
+	if strings.Contains(out, `target: "`+VaultMount+`"`) {
+		t.Errorf("the vault root must not be mounted:\n%s", out)
+	}
+	for _, d := range []string{"api", "acme/acme-web", "_global/preferences", "_global/Memory"} {
+		if st, err := os.Stat(filepath.Join(vault, d)); err != nil || !st.IsDir() {
+			t.Errorf("host dir %s not pre-created (Docker would make it root-owned): %v", d, err)
+		}
+	}
+}
+
+func TestGenerateOverrideRefusesVaultLayoutClash(t *testing.T) {
+	isolateVault(t)
+	root := t.TempDir()
+	t.Setenv("AI_CONTEXT_PATH", filepath.Join(t.TempDir(), "vault"))
+	c := &Compose{ProjectRoot: root, OverrideFile: filepath.Join(root, "override.yml")}
+	if err := c.GenerateOverride(filepath.Join(root, "_global"), nil); err == nil {
+		t.Error("a project named _global would get the global vault read-write")
+	}
+	t.Setenv("MEGABRAIN_GROUP_PREFIX", "acme-")
+	t.Setenv("MEGABRAIN_GROUP_DIR", "acme")
+	if err := c.GenerateOverride(filepath.Join(root, "acme"), nil); err == nil {
+		t.Error("a project named like the group dir would get the whole group read-write")
+	}
+	t.Setenv("MEGABRAIN_GROUP_DIR", "../x")
+	if err := c.GenerateOverride(filepath.Join(root, "api"), nil); err == nil {
+		t.Error("a group dir with a path in it must be refused")
 	}
 }

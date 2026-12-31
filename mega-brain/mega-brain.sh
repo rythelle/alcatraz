@@ -94,6 +94,12 @@ get_global_path() {
 
 ensure_structure() {
     local path="$1"
+    # In the sandbox the vault root is a read-only tmpfs and only mounted
+    # projects have a folder bound over it: say so instead of a bare EACCES.
+    if [ ! -d "$path" ] && ! mkdir -p "$path" 2>/dev/null; then
+        echo "[mega-brain] no vault folder at $path: only projects mounted by Alcatraz get one (add it to PROJECT_PATHS and restart)" >&2
+        return 1
+    fi
     mkdir -p \
         "$path/Context" \
         "$path/Memory/patterns" \
@@ -127,8 +133,10 @@ type_dir() {
 ensure_global_structure() {
     local GLOBAL_DIR
     GLOBAL_DIR=$(get_global_path)
-    mkdir -p "$GLOBAL_DIR/preferences" "$GLOBAL_DIR/Memory"
-    if [ ! -f "$GLOBAL_DIR/INDEX.md" ]; then
+    # _global is read-only inside the sandbox (the host creates its folders);
+    # reading it must keep working there.
+    mkdir -p "$GLOBAL_DIR/preferences" "$GLOBAL_DIR/Memory" 2>/dev/null || true
+    if [ ! -f "$GLOBAL_DIR/INDEX.md" ] && [ -w "$GLOBAL_DIR" ]; then
         cat > "$GLOBAL_DIR/INDEX.md" << EOF
 # Mega Brain - Global
 
@@ -364,15 +372,19 @@ cmd_context_md() {
 cmd_bridge_native() {
     local native="${1:-}"
     [ -z "$native" ] && { echo "Usage: mega-brain bridge-native <native-memory-dir>" >&2; return 1; }
-    # Vault unreachable (not mounted / read-only): touch nothing.
-    { [ -d "$CONTEXT_BASE" ] && [ -w "$CONTEXT_BASE" ]; } || return 0
+    # Vault unreachable: touch nothing. The root itself is read-only in the
+    # sandbox; what must be writable is this project's folder.
+    [ -d "$CONTEXT_BASE" ] || return 0
 
     local project path target
     project=$(detect_project)
     path=$(get_context_path "$project")
-    [ -d "$path" ] || auto_init_project "$path" "$project" >/dev/null
+    if [ ! -d "$path" ]; then
+        ( auto_init_project "$path" "$project" ) >/dev/null 2>&1 || return 0
+    fi
+    [ -w "$path" ] || return 0
     target="$path/native"
-    mkdir -p "$target" || return 0
+    mkdir -p "$target" 2>/dev/null || return 0
 
     if [ -L "$native" ] && [ "$(readlink "$native")" = "$target" ]; then
         return 0
@@ -561,6 +573,11 @@ cmd_remember() {
     if [ "$is_global" -eq 1 ]; then
         ensure_global_structure
         path=$(get_global_path)
+        if [ ! -w "$path/preferences" ]; then
+            echo "[mega-brain] global preferences are read-only in the sandbox, so one project cannot rewrite what every project loads." >&2
+            echo "[mega-brain] Add it on the host under <AI_CONTEXT_PATH>/_global/preferences/, or save it for this project: mega-brain remember note \"$name\" ..." >&2
+            exit 1
+        fi
         dir="preferences"
         file="$path/preferences/$slug.md"
     else

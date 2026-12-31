@@ -14,8 +14,10 @@ To re-inspect: `mega-brain load`. New projects are auto-initialized on first loa
 Be proactive and save immediately, without asking:
 
 ```bash
-# User preference -> GLOBAL partition (applies to all projects)
-mega-brain remember preference "name" "content"
+# User preference: the GLOBAL partition is read-only in the sandbox (one project
+# must not rewrite what every project loads). Save it for this project and tell
+# the user they can add it on the host under <vault>/_global/preferences/.
+mega-brain remember note "pref-name" "content"
 
 # Current project memory
 mega-brain remember pattern  "name" "content"
@@ -85,7 +87,7 @@ Files live in `/home/alcatraz_runner/.ai-context/` (persisted on the host; synca
 | Situation | Command |
 |---|---|
 | Session start | (nothing - context already injected) |
-| Learned a user preference | `mega-brain remember preference "name" "txt"` |
+| Learned a user preference | `mega-brain remember note "pref-name" "txt"` + tell the user (global is read-only here) |
 | Found a reusable pattern | `mega-brain remember pattern "name" "txt"` |
 | Made an architectural decision | `mega-brain remember decision "name" "txt"` |
 | Hit a gotcha | `mega-brain remember gotcha "name" "txt"` |

@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/alcatraz/alcatraz/cli/internal/config"
 )
 
 // Compose wraps docker compose operations.
@@ -238,7 +240,17 @@ func (c *Compose) exec(args ...string) *exec.Cmd {
 // extraPaths come from PROJECT_PATHS. Removes the file when there are no paths.
 func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error {
 	seen := map[string]string{} // mount name -> host path
-	var volumes, guardVolumes []string
+	var volumes, guardVolumes, vaultVolumes []string
+
+	// Mega Brain vault: only each mounted project's own folder (rw) and
+	// _global (ro) reach the sandbox, over an empty read-only tmpfs. The
+	// whole vault would let an agent in one repo read and rewrite every
+	// other project's memory.
+	vault, verr := EnsureContextDir(c.ProjectRoot)
+	groupPrefix, groupDir, gerr := vaultGroup(c.ProjectRoot)
+	if verr == nil && gerr != nil {
+		return gerr
+	}
 
 	add := func(p string) error {
 		if p == "" {
@@ -261,6 +273,17 @@ func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error
 		// just .alcatraz: binding a directory that does not exist yet would
 		// make Docker create it, root-owned, inside the user's repo.
 		guardVolumes = append(guardVolumes, bindVolume(p, "/etc/alcatraz-projects/"+name, true))
+		if verr == nil {
+			sub, err := vaultSubdir(name, groupPrefix, groupDir)
+			if err != nil {
+				return err
+			}
+			src := filepath.Join(vault, sub)
+			if err := os.MkdirAll(src, 0o755); err != nil {
+				return fmt.Errorf("memory vault for %s: %w", name, err)
+			}
+			vaultVolumes = append(vaultVolumes, bindVolume(src, VaultMount+"/"+sub, false))
+		}
 		return nil
 	}
 
@@ -285,6 +308,16 @@ func (c *Compose) GenerateOverride(activePath string, extraPaths []string) error
 		"    volumes:",
 	}
 	lines = append(lines, volumes...)
+	if verr == nil {
+		global := filepath.Join(vault, "_global")
+		for _, d := range []string{"preferences", "Memory"} {
+			if err := os.MkdirAll(filepath.Join(global, d), 0o755); err != nil {
+				return fmt.Errorf("memory vault _global: %w", err)
+			}
+		}
+		lines = append(lines, vaultVolumes...)
+		lines = append(lines, bindVolume(global, VaultMount+"/_global", true))
+	}
 	lines = append(lines, "  guard:", "    volumes:")
 	lines = append(lines, guardVolumes...)
 	return os.WriteFile(c.OverrideFile, []byte(strings.Join(lines, "\n")+"\n"), 0644)
@@ -299,24 +332,64 @@ func bindVolume(source, target string, readOnly bool) string {
 	return fmt.Sprintf("      - type: bind\n        source: %s\n        target: %s\n        read_only: %t", src, dst, readOnly)
 }
 
-// EnsureContextDir ensures the AI_CONTEXT_PATH directory exists.
-func EnsureContextDir(projectRoot string) (string, error) {
-	envFile := filepath.Join(projectRoot, ".env")
-	var p string
-	if data, err := os.ReadFile(envFile); err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
-			if strings.HasPrefix(line, "AI_CONTEXT_PATH=") {
-				p = strings.TrimPrefix(line, "AI_CONTEXT_PATH=")
-				p = strings.TrimSpace(p)
-				break
-			}
-		}
+// VaultMount is the Mega Brain vault inside the sandbox. The base compose puts
+// an empty root-owned tmpfs there; the override binds each project's folder
+// (and _global, read-only) on top of it.
+const VaultMount = "/home/alcatraz_runner/.ai-context"
+
+// envOrDotenv mirrors compose interpolation: the shell environment wins, then
+// .env.
+func envOrDotenv(projectRoot, key string) string {
+	if v, ok := os.LookupEnv(key); ok && v != "" {
+		return v
 	}
+	return config.LoadEnvValue(projectRoot, key)
+}
+
+// vaultGroup returns MEGABRAIN_GROUP_PREFIX / MEGABRAIN_GROUP_DIR when both are
+// set (grouping is off otherwise, as in mega-brain.sh). The dir must be one
+// plain folder name: it becomes a path inside the vault.
+func vaultGroup(projectRoot string) (string, string, error) {
+	prefix := envOrDotenv(projectRoot, "MEGABRAIN_GROUP_PREFIX")
+	dir := envOrDotenv(projectRoot, "MEGABRAIN_GROUP_DIR")
+	if prefix == "" || dir == "" {
+		return "", "", nil
+	}
+	if dir != filepath.Base(dir) || dir == "." || dir == ".." || dir == "_global" {
+		return "", "", fmt.Errorf("MEGABRAIN_GROUP_DIR must be a plain folder name, got %q", dir)
+	}
+	return prefix, dir, nil
+}
+
+// vaultSubdir is the project's folder inside the vault, the same path
+// mega-brain.sh's get_context_path computes for it.
+func vaultSubdir(name, groupPrefix, groupDir string) (string, error) {
+	if name == "_global" || name == "." || name == ".." || (groupDir != "" && name == groupDir) {
+		// Its vault folder would be _global, or a whole group, given rw.
+		return "", fmt.Errorf("a project folder named %q clashes with the memory vault layout — rename it", name)
+	}
+	if groupPrefix != "" && strings.HasPrefix(name, groupPrefix) {
+		return groupDir + "/" + name, nil
+	}
+	return name, nil
+}
+
+// EnsureContextDir ensures the AI_CONTEXT_PATH directory exists and returns
+// it. Same lookup as compose: environment, then .env, then ./.ai-context;
+// relative paths are relative to the Alcatraz checkout.
+func EnsureContextDir(projectRoot string) (string, error) {
+	p := envOrDotenv(projectRoot, "AI_CONTEXT_PATH")
 	if p == "" {
 		p = filepath.Join(projectRoot, ".ai-context")
+	}
+	if strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, p[2:])
+		}
 	}
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(projectRoot, p)
 	}
+	p = filepath.Clean(p)
 	return p, os.MkdirAll(p, 0755)
 }

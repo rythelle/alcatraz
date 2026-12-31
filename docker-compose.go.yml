@@ -129,7 +129,10 @@ services:
       # a malicious skill that the user's HOST Claude Code would later execute.
       - ~/.claude/skills:/home/alcatraz_runner/.claude/skills:ro
       - alcatraz-gemini-data:/home/alcatraz_runner/.gemini
-      - ${AI_CONTEXT_PATH:-./.ai-context}:/home/alcatraz_runner/.ai-context:rw
+      # The Mega Brain vault (AI_CONTEXT_PATH) is NOT mounted whole: the
+      # generated override binds only each mounted project's folder (rw) and
+      # _global (ro) over the empty, root-owned tmpfs below, so an agent in one
+      # repo cannot read or rewrite another project's memory.
       # shakedown - verbose-command output compressor (token efficiency).
       # The module gate lives inside the script (ALCATRAZ_MOD_SHAKEDOWN). It is
       # also mounted as 'slim' — the deprecated alias that prints a rename notice.
@@ -230,6 +233,9 @@ services:
       - /home/alcatraz_runner/.cache:size=512M,mode=1777
       - /var/tmp:size=256M,noexec,mode=1777
       - /home/alcatraz_runner/.opencode:size=256M,mode=0755,uid=1000,gid=1000
+      # Vault root: root-owned and empty, so a write for a project that is not
+      # mounted fails instead of vanishing into the home volume.
+      - /home/alcatraz_runner/.ai-context:size=1M,mode=0755
 
     security_opt:
       - no-new-privileges:true

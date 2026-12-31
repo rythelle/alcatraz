@@ -16,7 +16,8 @@ Obsidian/OneDrive). All operations go through the `mega-brain` command (alias: `
 available on the container PATH.
 
 **Routing:** projects live at `~/.ai-context/{project}/`; user preferences live in the
-global partition `~/.ai-context/_global/`. The project is detected from the git repo root
+global partition `~/.ai-context/_global/`, which is **read-only** in the sandbox (only
+this container's projects are mounted, and none may rewrite what every project loads). The project is detected from the git repo root
 in `/workspace`. (Optional prefix grouping can be enabled via env; see the docs.)
 
 ---
@@ -34,8 +35,9 @@ to reload/inspect it. New projects are initialized automatically on first load.
 Be proactive. Whenever something relevant comes up, save it **immediately**, without asking:
 
 ```bash
-# User preference (applies to ALL projects -> global partition)
-mega-brain remember preference "uses-tabs-not-spaces" "User prefers tabs, width 4."
+# User preference: global is read-only here, so save it for this project and tell
+# the user they can add it on the host under <vault>/_global/preferences/
+mega-brain remember note "pref-uses-tabs" "User prefers tabs, width 4."
 
 # Reusable pattern, decision, or gotcha (project memory)
 mega-brain remember pattern  "retry-with-backoff" "..."
@@ -130,7 +132,7 @@ mega-brain project       # detected project name
 2. **Always auto-save** - record preferences/patterns/decisions/gotchas as they appear and
    complete tasks with `mega-brain done` without being asked.
 3. **Write directly** via `mega-brain remember` - never produce markdown for the user to copy/paste.
-4. **User preferences -> `preference`** (global). Project knowledge -> `pattern`/`decision`/`gotcha`/`note`.
+4. **User preferences -> `note`** in the project, and tell the user (the global `preference` partition is read-only in the sandbox). Project knowledge -> `pattern`/`decision`/`gotcha`/`note`.
 5. **One memory per file**, always timestamped (the command fills in the date).
 6. **Recall on demand** - the injected context is an index; `cat` the memory file or
    `mega-brain search <term>` before assuming something isn't known.

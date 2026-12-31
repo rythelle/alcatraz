@@ -377,6 +377,44 @@ assert_contains "help has examples"     "$out_help" "Examples"
 out_help2="$(cd "$TEST_ROOT" && bash "$TEST_ROOT/alcatraz.sh" help 2>&1)"
 assert_contains "explicit help works"   "$out_help2" "Alcatraz"
 
+# --- Suite: generate_projects_override mounts only project vaults ---
+suite "generate_projects_override: memory vault"
+_vault="$TEST_ROOT/vault"
+mkdir -p "$TEST_ROOT/ov/api" "$TEST_ROOT/ov/acme-web" "$TEST_ROOT/ov/_global" "$TEST_ROOT/ov/acme"
+_ov="$TEST_ROOT/$OVERRIDE_FILE"
+(
+    export AI_CONTEXT_PATH="$_vault" MEGABRAIN_GROUP_PREFIX="acme-" MEGABRAIN_GROUP_DIR="acme"
+    export ALCATRAZ_WORKSPACE="$TEST_ROOT/ov/api" PROJECT_PATHS="$TEST_ROOT/ov/acme-web"
+    generate_projects_override
+) >/dev/null 2>&1
+assert_file_contains "project vault mounted rw" "$_ov" "target: \"/home/alcatraz_runner/.ai-context/api\""
+assert_file_contains "grouped project vault under its group" "$_ov" "source: \"$_vault/acme/acme-web\""
+assert_file_contains "_global mounted" "$_ov" "target: \"/home/alcatraz_runner/.ai-context/_global\""
+_glob_ro="$(grep -A1 'ai-context/_global"' "$_ov" | tail -n1)"
+assert_contains "_global is read-only" "$_glob_ro" "read_only: true"
+assert_file_not_contains "vault root never mounted" "$_ov" "target: \"/home/alcatraz_runner/.ai-context\""
+[ -d "$_vault/api" ] && [ -d "$_vault/acme/acme-web" ] && [ -d "$_vault/_global/preferences" ] \
+    && _ok "vault folders pre-created on the host" || _fail "vault folders pre-created on the host"
+
+(
+    export AI_CONTEXT_PATH="$_vault" ALCATRAZ_WORKSPACE="$TEST_ROOT/ov/_global" PROJECT_PATHS=""
+    generate_projects_override
+) >/dev/null 2>&1
+assert_exit_nonzero "project named _global refused" $?
+(
+    export AI_CONTEXT_PATH="$_vault" MEGABRAIN_GROUP_PREFIX="acme-" MEGABRAIN_GROUP_DIR="acme"
+    export ALCATRAZ_WORKSPACE="$TEST_ROOT/ov/acme" PROJECT_PATHS=""
+    generate_projects_override
+) >/dev/null 2>&1
+assert_exit_nonzero "project named like the group dir refused" $?
+(
+    export AI_CONTEXT_PATH="$_vault" MEGABRAIN_GROUP_PREFIX="acme-" MEGABRAIN_GROUP_DIR="../x"
+    export ALCATRAZ_WORKSPACE="$TEST_ROOT/ov/api" PROJECT_PATHS=""
+    generate_projects_override
+) >/dev/null 2>&1
+assert_exit_nonzero "group dir with a path refused" $?
+rm -f "$_ov"
+
 # --- Result ---
 echo ""
 echo "========================================"
