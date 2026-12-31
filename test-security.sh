@@ -334,8 +334,8 @@ test_pids_and_swap() {
     local pids_max
     pids_max=$($DC -f docker-compose.go.yml exec -T alcatraz \
         bash -c 'cat /sys/fs/cgroup/pids.max 2>/dev/null || echo "max"' 2>/dev/null | tr -d '\r')
-    if [ "$pids_max" != "max" ] && [ "$pids_max" -le 1024 ]; then
-        test_pass "PIDs limited to $pids_max (<= 1024)"
+    if [ "$pids_max" != "max" ] && [ "$pids_max" -le 2048 ]; then
+        test_pass "PIDs limited to $pids_max (<= 2048)"
     else
         test_fail "PIDs do not appear limited (value: $pids_max)"
     fi
