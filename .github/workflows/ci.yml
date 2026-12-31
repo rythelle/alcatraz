@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: go vet and test
+        run: |
+          for d in platform/backend platform/cli platform/sandbox-helper; do
+            (cd "$d" && go vet ./... && go test ./...)
+          done
+      - name: the CLI builds on every release platform
+        run: bash tests/test_cli_builds.sh
+
+  shell-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: suites that need no running container
+        run: |
+          for t in test_ai_ergonomics test_mega_brain test_checkpoints test_websearch \
+                   test_opencode_shim test_shell_history test_codex_skills_init \
+                   test_install test_release_workflow test_lighthouse_config test_building_docs; do
+            echo "== $t"; bash "tests/$t.sh"
+          done
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docs parity (EN/pt-BR), README size and links
+        run: bash tests/test_docs.sh
