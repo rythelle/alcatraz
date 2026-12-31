@@ -54,10 +54,8 @@ var All = []Module{
 	{Key: "sessions", Title: "Sessions", Layer: LayerSafety, Default: true, Desc: "Resume a previous AI conversation"},
 	{Key: "stats", Title: "Stats", Layer: LayerSafety, Default: true, Desc: "Passive token/cost report metered by the Guard"},
 	{Key: "megabrain", Title: "Mega Brain", Layer: LayerOptin, Default: false, Desc: "Per-project persistent memory"},
-	{Key: "shakedown", Title: "Shakedown", Layer: LayerOptin, Default: false, Desc: "Command-output compression (formerly 'slim')"},
 	{Key: "spawn", Title: "Spawn", Layer: LayerOptin, Default: false, Desc: "Disposable sibling sandboxes for exploration"},
 	{Key: "websearch", Title: "Web search", Layer: LayerOptin, Default: false, Desc: "Read-only web lookups fetched by the host, one query at a time"},
-	{Key: "routing", Title: "Model routing", Layer: LayerOptin, Default: false, Desc: "Send trivial tasks (find, rename, small edits) to a small model"},
 }
 
 // Get returns the module with the given key.
@@ -68,6 +66,43 @@ func Get(key string) (Module, bool) {
 		}
 	}
 	return Module{}, false
+}
+
+// Removed lists modules that existed once and were taken out. A leftover
+// ALCATRAZ_MOD_<KEY> for one of them, in .env or the environment, earns one
+// warning line and is otherwise ignored, so an upgrade never breaks on it.
+var Removed = []string{"shakedown", "routing"}
+
+// IsRemoved reports whether key names a removed module.
+func IsRemoved(key string) bool {
+	for _, k := range Removed {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+// RemovedMessage is the warning for a removed module, and the error of
+// `alcatraz modules <removed> on|off`.
+func RemovedMessage(key string) string {
+	return fmt.Sprintf("module '%s' was removed; you can delete ALCATRAZ_MOD_%s from .env", key, strings.ToUpper(key))
+}
+
+// LeftoverRemoved returns the removed modules still named by a process
+// environment variable or a .env line, in Removed order.
+func LeftoverRemoved(projectRoot string) []string {
+	file := envFileValues(projectRoot)
+	var out []string
+	for _, key := range Removed {
+		v := "ALCATRAZ_MOD_" + strings.ToUpper(key)
+		_, inEnv := os.LookupEnv(v)
+		_, inFile := file[v]
+		if inEnv || inFile {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 // parseBool interprets an on/off value. Returns (value, ok); ok is false when

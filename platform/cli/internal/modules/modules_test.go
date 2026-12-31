@@ -3,6 +3,7 @@ package modules
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -65,7 +66,7 @@ func TestEnsureBlockInjectsOnce(t *testing.T) {
 		t.Error("second EnsureBlock should not re-inject")
 	}
 	// Injected safety net is on, opt-in off.
-	if !Enabled(dir, "sessions") || Enabled(dir, "shakedown") {
+	if !Enabled(dir, "sessions") || Enabled(dir, "spawn") {
 		t.Error("injected defaults wrong")
 	}
 }
@@ -110,5 +111,74 @@ func TestSetInEnvUpdatesTheProcessEnvironment(t *testing.T) {
 	}
 	if got := os.Getenv("ALCATRAZ_MOD_WEBSEARCH"); got != "on" {
 		t.Fatalf("ALCATRAZ_MOD_WEBSEARCH = %q", got)
+	}
+}
+
+// unsetEnv clears a variable for this test and restores it afterwards.
+func unsetEnv(t *testing.T, names ...string) {
+	t.Helper()
+	for _, n := range names {
+		t.Setenv(n, "")
+		os.Unsetenv(n)
+	}
+}
+
+func TestRemovedModulesAreNoLongerModules(t *testing.T) {
+	for _, key := range []string{"shakedown", "routing"} {
+		if _, ok := Get(key); ok {
+			t.Errorf("%s was removed but is still a module", key)
+		}
+		if !IsRemoved(key) {
+			t.Errorf("IsRemoved(%q) = false", key)
+		}
+	}
+	if IsRemoved("spawn") {
+		t.Error("spawn is a live module, not a removed one")
+	}
+}
+
+func TestRemovedMessage(t *testing.T) {
+	want := "module 'routing' was removed; you can delete ALCATRAZ_MOD_ROUTING from .env"
+	if got := RemovedMessage("routing"); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestLeftoverRemovedFromEnvFile(t *testing.T) {
+	unsetEnv(t, "ALCATRAZ_MOD_SHAKEDOWN", "ALCATRAZ_MOD_ROUTING")
+	dir := writeEnv(t, "ALCATRAZ_MOD_SPAWN=on\nALCATRAZ_MOD_ROUTING=on   # opt-in\n")
+	got := LeftoverRemoved(dir)
+	if len(got) != 1 || got[0] != "routing" {
+		t.Errorf("LeftoverRemoved = %v, want [routing]", got)
+	}
+}
+
+func TestLeftoverRemovedFromProcessEnv(t *testing.T) {
+	unsetEnv(t, "ALCATRAZ_MOD_ROUTING")
+	t.Setenv("ALCATRAZ_MOD_SHAKEDOWN", "off")
+	got := LeftoverRemoved(t.TempDir()) // no .env at all
+	if len(got) != 1 || got[0] != "shakedown" {
+		t.Errorf("LeftoverRemoved = %v, want [shakedown]", got)
+	}
+}
+
+func TestLeftoverRemovedNoneWhenClean(t *testing.T) {
+	unsetEnv(t, "ALCATRAZ_MOD_SHAKEDOWN", "ALCATRAZ_MOD_ROUTING")
+	dir := writeEnv(t, "ALCATRAZ_MOD_SPAWN=on\n")
+	if got := LeftoverRemoved(dir); len(got) != 0 {
+		t.Errorf("LeftoverRemoved = %v, want none", got)
+	}
+}
+
+func TestEnsureBlockOmitsRemovedModules(t *testing.T) {
+	dir := writeEnv(t, "X=1\n")
+	if _, err := EnsureBlock(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, ".env"))
+	for _, unwanted := range []string{"SHAKEDOWN", "ROUTING"} {
+		if strings.Contains(string(data), unwanted) {
+			t.Errorf("fresh module block still names %s:\n%s", unwanted, data)
+		}
 	}
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,13 +49,22 @@ func setupGlobals() {
 	// Migration: installs predating modules get the default block injected
 	// once, with a notice so nobody loses a feature silently.
 	if injected, _ := modules.EnsureBlock(projectRoot); injected {
-		fmt.Fprintln(os.Stderr, "ℹ  Module toggles added to .env. Mega Brain, shakedown and spawn are now")
-		fmt.Fprintln(os.Stderr, "   opt-in — re-enable with ALCATRAZ_MOD_<NAME>=on (or the TUI Modules screen).")
+		fmt.Fprintln(os.Stderr, "ℹ  Module toggles added to .env. Mega Brain, spawn and websearch are")
+		fmt.Fprintln(os.Stderr, "   opt-in — enable with ALCATRAZ_MOD_<NAME>=on (or the TUI Modules screen).")
 	}
+	warnRemovedModules(os.Stderr, projectRoot)
 	// Single resolution point: compute module state once and push it into the
 	// process environment so any `docker compose up`/`exec` child (and thus the
 	// container) sees the exact values the CLI resolved.
 	modules.Export(projectRoot)
+}
+
+// warnRemovedModules prints one line per removed module still named in .env
+// or the environment. It never fails: an upgrade must not break on old config.
+func warnRemovedModules(w io.Writer, root string) {
+	for _, key := range modules.LeftoverRemoved(root) {
+		fmt.Fprintln(w, modules.RemovedMessage(key))
+	}
 }
 
 // gateModule enforces module state at the CLI level: an OFF module's command is
@@ -155,11 +166,14 @@ Safety-net modules (checkpoints, sessions, stats) default on; the rest are
 opt-in. Toggle one with:  alcatraz modules spawn on
 
 Changes are written to the .env module block. Runtime modules (megabrain,
-shakedown, spawn) take effect on the next 'alcatraz run'.`,
+spawn, websearch) take effect on the next 'alcatraz run'.`,
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 2 {
 				key := args[0]
+				if modules.IsRemoved(key) {
+					return errors.New(modules.RemovedMessage(key))
+				}
 				if _, ok := modules.Get(key); !ok {
 					return fmt.Errorf("unknown module %q", key)
 				}
