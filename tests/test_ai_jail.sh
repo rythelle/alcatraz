@@ -322,7 +322,12 @@ assert_contains "log_error has message" "$out_error" "serious error"
 # --- Suite 11: alcatraz.sh subprocess - save / list / remove ---
 suite "alcatraz.sh subprocess: save / list / remove"
 
-JAIL="bash $TEST_ROOT/alcatraz.sh"
+if [ -n "${ALCATRAZ_BIN:-}" ]; then
+    : > "$TEST_ROOT/docker-compose.go.yml"   # marks $TEST_ROOT as a project root for the Go CLI
+    JAIL="env HOME=$TEST_ROOT ALCATRAZ_ROOT=$TEST_ROOT $ALCATRAZ_BIN"
+else
+    JAIL="bash $TEST_ROOT/alcatraz.sh"
+fi
 rm -f "$TEST_ROOT/.alcatraz-workspaces" "$TEST_ROOT/.alcatraz-state"
 
 out_save="$(cd "$TEST_ROOT" && $JAIL save "sp1" "$TEST_ROOT/project" 2>&1)"

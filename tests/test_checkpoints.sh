@@ -8,7 +8,7 @@
 # Checkpoints therefore live in a host-only shadow repo and must never execute
 # anything the project's .git asks for.
 #
-# Runs alcatraz.sh from a throwaway copy with a fake `docker` on PATH and a
+# Runs the CLI under test (alcatraz.sh, or the Go binary named by ALCATRAZ_BIN) from a throwaway copy with a fake `docker` on PATH and a
 # throwaway HOME — no container is involved.
 
 set -uo pipefail
@@ -38,10 +38,18 @@ EOF
 chmod +x "$T/bin/docker"
 cp "$REPO/alcatraz.sh" "$T/alc/alcatraz.sh"
 : > "$T/alc/.env"
+: > "$T/alc/docker-compose.go.yml"   # marks $T/alc as a project root for the Go CLI
 
+# The CLI under test: the Go binary in ALCATRAZ_BIN, else the bash script.
+alcrun() {
+    if [ -n "${ALCATRAZ_BIN:-}" ]; then
+        ALCATRAZ_ROOT="$T/alc" "$ALCATRAZ_BIN" "$@"
+    else
+        bash "$T/alc/alcatraz.sh" "$@"
+    fi
+}
 alc() {
-    HOME="$T/home" PATH="$T/bin:$PATH" ALCATRAZ_WORKSPACE="$T/proj" \
-        bash "$T/alc/alcatraz.sh" "$@" >"$T/out" 2>&1
+    HOME="$T/home" PATH="$T/bin:$PATH" ALCATRAZ_WORKSPACE="$T/proj" alcrun "$@" >"$T/out" 2>&1
 }
 
 # A project whose .git was poisoned from inside the sandbox.
@@ -103,11 +111,11 @@ mkdir -p "$T/My Proj"
 git -C "$T/My Proj" init -q
 echo x > "$T/My Proj/f"
 printf 'ALCATRAZ_WORKSPACE=%s\n' "$T/My Proj" > "$T/alc/.alcatraz-state"
-HOME="$T/home" PATH="$T/bin:$PATH" bash "$T/alc/alcatraz.sh" checkpoint "spaced" >"$T/out" 2>&1
+HOME="$T/home" PATH="$T/bin:$PATH" alcrun checkpoint "spaced" >"$T/out" 2>&1
 expect "workspace with a space works" "0" "$?"
 expect "it snapshots that workspace" "1" "$(grep -c 'Checkpoint created' "$T/out")"
 printf 'ALCATRAZ_WORKSPACE=%s\n' "$T/a\$(touch $T/PWNED_state)b" > "$T/alc/.alcatraz-state"
-HOME="$T/home" PATH="$T/bin:$PATH" bash "$T/alc/alcatraz.sh" checkpoints >/dev/null 2>&1
+HOME="$T/home" PATH="$T/bin:$PATH" alcrun checkpoints >/dev/null 2>&1
 expect "\$(...) in the state file does not run" "" "$(ls "$T" | grep PWNED)"
 
 echo
