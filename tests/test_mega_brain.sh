@@ -406,6 +406,18 @@ if [ -L "$_nb_missing" ]; then _ok "missing native dir becomes a symlink"; else 
 # Writes through the link land in the vault.
 printf 'x\n' > "$_nb_native/new_note.md"
 assert_file_exists "native write lands in the vault" "$_nb_vault/new_note.md"
+# A link into another project's vault folder is repointed, not merged.
+mkdir -p "$TMPDIR_BRAIN/proj-other/native"
+printf 'other project secret\n' > "$TMPDIR_BRAIN/proj-other/native/other.md"
+_nb_cross="$_nb_home/.claude/projects/-workspace-projects-cross/memory"
+mkdir -p "$(dirname "$_nb_cross")"
+ln -s "$TMPDIR_BRAIN/proj-other/native" "$_nb_cross"
+( cmd_bridge_native "$_nb_cross" )
+if [ "$(readlink "$_nb_cross")" = "$_nb_vault" ]; then _ok "link into another vault folder is repointed"
+else _fail "link into another vault folder is repointed -> $(readlink "$_nb_cross")"; fi
+if [ ! -e "$_nb_vault/other.md" ]; then _ok "other project's memory not copied in"
+else _fail "other project's memory not copied in"; fi
+assert_file_exists "other project's memory left in place" "$TMPDIR_BRAIN/proj-other/native/other.md"
 # Vault unreachable -> nothing touched.
 _nb_untouched="$TMPDIR_BRAIN/untouched/memory"
 mkdir -p "$_nb_untouched"; printf 'keep\n' > "$_nb_untouched/a.md"

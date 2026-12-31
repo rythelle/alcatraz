@@ -379,8 +379,16 @@ cmd_bridge_native() {
     fi
 
     if [ -e "$native" ] || [ -L "$native" ]; then
-        local src="$native"
+        local src="$native" base
         [ -L "$native" ] && src="$(readlink -f "$native" 2>/dev/null || true)"
+        base="$(readlink -f "$CONTEXT_BASE" 2>/dev/null || echo "$CONTEXT_BASE")"
+        # A link that already points into the vault (another project's
+        # native/, after a rename or a different project mapping) is only
+        # repointed: copying it would merge that project's memory into this
+        # one.
+        if [ -L "$native" ]; then
+            case "$src/" in "$base"/*) src="" ;; esac
+        fi
         if [ -n "$src" ] && [ -d "$src" ]; then
             _mb_copy_verified "$src" "$target" || {
                 echo "[mega-brain] native memory not bridged: copy to the vault could not be verified" >&2
