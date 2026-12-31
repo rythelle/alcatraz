@@ -19,9 +19,9 @@ def check(name, cond):
 
 on = wf.get(True) or wf.get("on")           # PyYAML reads `on:` as True
 check("triggered by a pushed v* tag only", on == {"push": {"tags": ["v*"]}})
-perms = wf.get("permissions", {})
-check("least privilege: contents + packages write", perms == {"contents": "write", "packages": "write"})
+check("no workflow-wide permissions", wf.get("permissions") == {})
 jobs = wf["jobs"]
+check("images may write packages, nothing else writes", jobs["images"]["permissions"].get("packages") == "write" and jobs["release"]["permissions"].get("contents") == "write" and "write" not in str(jobs["test"]["permissions"]) + str(jobs["binaries"]["permissions"]))
 check("has test, images, binaries and release jobs", {"test", "images", "binaries", "release"} <= set(jobs))
 check("images wait for the tests", "test" in jobs["images"].get("needs", []) or jobs["images"].get("needs") == "test")
 check("release waits for images and binaries", set(jobs["release"]["needs"]) == {"images", "binaries"})
@@ -33,7 +33,7 @@ check("guard from platform/backend/Dockerfile", by["alcatraz-guard"]["context"] 
 check("lighthouse from Dockerfile.lighthouse", by["alcatraz-lighthouse"]["file"] == "Dockerfile.lighthouse")
 check("sandbox from Dockerfile.alcatraz", by["alcatraz"]["file"] == "Dockerfile.alcatraz")
 check("multi-arch amd64+arm64", "linux/amd64,linux/arm64" in text)
-check("pushes vX.Y.Z and latest to ghcr", "ghcr.io/" in text and ":latest" in text and "github.ref_name" in text)
+check("pushes the tag (and latest) to ghcr", "ghcr.io/" in text and ":latest" in text and "github.ref_name" in text)
 check("logs in to ghcr with the job token", "registry: ghcr.io" in text and "secrets.GITHUB_TOKEN" in text)
 
 b = jobs["binaries"]["strategy"]["matrix"]["include"]
@@ -44,6 +44,8 @@ check("version stamped with -ldflags -X", "-X github.com/alcatraz/alcatraz/cli/i
 check("checksums.txt is produced", "checksums.txt" in text and "sha256sum" in text)
 check("runtime archive is a git archive of the tag", "git archive" in text and "alcatraz-runtime.tar.gz" in text)
 check("assets are attached with gh release", "gh release create" in text)
+check("the tag never sits inside a run: script", "${{ github.ref_name }}" not in "".join(st.get("run", "") for j in jobs.values() for st in j["steps"]))
+check("latest only for stable tags; prereleases flagged", "--prerelease" in text and "$repo:latest" in text and "^v[0-9]+" in text)
 check("no action pinned to a floating branch", "@main" not in text and "@master" not in text)
 print(f"\nrelease workflow: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

@@ -11,7 +11,7 @@ memory **auto-save**.
 | File | Configures |
 |---|---|
 | `Dockerfile.alcatraz` | Installing the model CLI in the image |
-| `squid.conf` | API domains allowed through the proxy |
+| `squid.d/00-base.conf` | API domains allowed through the proxy |
 | `docker-compose.go.yml` | Credentials (volumes/env) + Mega Brain mounts (command, hooks, instructions) |
 | `docker-init/mega-brain-init.sh` | Injecting the `SessionStart`/`SessionEnd` hook into the model config at boot |
 | `mega-brain/hooks/` | Hook adapters (wrap `mega-brain context-md` in the model's JSON) |
@@ -34,14 +34,14 @@ RUN . "$NVM_DIR/nvm.sh" && \
 
 ---
 
-## 2. squid.conf - allow API domains
+## 2. squid.d/00-base.conf - allow API domains
 
 ```
 acl allowed_domains dstdomain .api.new-model.com
 acl allowed_domains dstdomain .auth.new-model.com
 ```
 
-Rebuild needed (`squid.conf` is copied at build): `alcatraz build`.
+Rebuild needed (the file is baked into the Lighthouse image): `alcatraz build`.
 
 ---
 
@@ -134,7 +134,7 @@ Add the model to the credentials section and to the per-model auto-load table in
 
 **Install/network/credentials:**
 - [ ] CLI installed in the Dockerfile and image rebuilt; `--version` works
-- [ ] API domains in `squid.conf`; `curl` to the API is not blocked
+- [ ] API domains in `squid.d/00-base.conf`; `curl` to the API is not blocked
 - [ ] Credentials (volume-stored OAuth **or** API key in `collect_api_env_args`)
 - [ ] `alcatraz run` starts the sandbox and the new tool can authenticate
 

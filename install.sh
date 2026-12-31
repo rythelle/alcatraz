@@ -128,8 +128,9 @@ download_binary() {
     log_success "Checksum verified"
 
     mkdir -p "$BIN_DIR"
+    # Stage inside BIN_DIR (same filesystem) so the final mv is atomic.
     install -m 755 "$tmp/$asset" "$BIN_DIR/.alcatraz.new"
-    mv -f "$BIN_DIR/.alcatraz.new" "$BIN_LINK"
+    mv -f "$BIN_DIR/.alcatraz.new" "$BIN_LINK" || { rm -f "$BIN_DIR/.alcatraz.new"; log_error "Could not install $BIN_LINK"; exit 1; }
     log_success "Installed: $BIN_LINK"
 }
 

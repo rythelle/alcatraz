@@ -891,7 +891,7 @@ A sandbox **não tem rota para a internet**. Ela vive numa rede Docker `internal
 
 Mais o `ALCATRAZ_GITLAB_HOST`, mas só enquanto `ALCATRAZ_GIT_TOKEN_GITLAB` estiver definido (veja [Identidade git e tokens de repositório](#identidade-git-e-tokens-de-repositório)).
 
-O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS-over-HTTPS, para impedir que ferramentas resolvam DNS por fora, além dos métodos `PUT`, `DELETE` e `PATCH` em requisições HTTP puras. Para adicionar um domínio, edite o `squid.conf` e reinicie com `alcatraz stop && alcatraz run`. Não precisa de rebuild, já que a config é montada por bind.
+O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS-over-HTTPS, para impedir que ferramentas resolvam DNS por fora, além dos métodos `PUT`, `DELETE` e `PATCH` em requisições HTTP puras. Para adicionar um domínio, edite o `squid.d/00-base.conf` e refaça a imagem com `alcatraz build`, pois a lista fica embutida na imagem do Lighthouse (a Fase 4 reescreve esta página).
 
 ### Camadas de segurança
 
@@ -1051,7 +1051,7 @@ O que você realmente perde ao remover o Node são agentes, porque **a Gemini CL
 são pacotes npm**. Claude Code e opencode são binários autônomos e sobrevivem. Para um
 projeto Java, o normal é *adicionar* o JDK e manter o Node por causa desses dois.
 
-**2. Os domínios do registro no `squid.conf`.** O Lighthouse bloqueia tudo que não está na
+**2. Os domínios do registro no `squid.d/00-base.conf`.** O Lighthouse bloqueia tudo que não está na
 allowlist, então um build que baixa dependências falha até o registro dele ser listado.
 Existe um bloco marcado exatamente para isso:
 
@@ -1084,7 +1084,7 @@ adicionar.
 
 **Ficando sem Node.** Para tirar o Node por completo, numa imagem só de Java ou Go por
 exemplo, apague o bloco `RUN` do NVM/Node e os dois passos `npm install -g` da Gemini CLI e
-do Codex, e remova `.npmjs.com` e `.npmjs.org` do `squid.conf`. A encanação do próprio
+do Codex, e remova `.npmjs.com` e `.npmjs.org` do `squid.d/00-base.conf`. A encanação do próprio
 Alcatraz continua funcionando, pelo motivo acima: tudo que é interno passa pelo
 `alcatraz-helper`, que fica acima da camada de runtime e não tem dependência nenhuma. O
 único custo real é perder a Gemini CLI e o Codex junto com o Node, enquanto Claude Code e

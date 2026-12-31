@@ -885,7 +885,7 @@ The sandbox has **no route to the internet**. It lives on an `internal: true` Do
 
 Plus `ALCATRAZ_GITLAB_HOST`, but only while `ALCATRAZ_GIT_TOKEN_GITLAB` is set (see [Git identity and repo tokens](#git-identity-and-repo-tokens)).
 
-Lighthouse (Squid) also explicitly blocks known DNS-over-HTTPS endpoints, to stop tools from resolving DNS out-of-band, along with the `PUT`, `DELETE` and `PATCH` methods on plain-HTTP requests. To add a domain, edit `squid.conf` and restart with `alcatraz stop && alcatraz run`. No rebuild is needed, since the config is bind-mounted.
+Lighthouse (Squid) also explicitly blocks known DNS-over-HTTPS endpoints, to stop tools from resolving DNS out-of-band, along with the `PUT`, `DELETE` and `PATCH` methods on plain-HTTP requests. To add a domain, edit `squid.d/00-base.conf` and rebuild with `alcatraz build`, since the allowlist is baked into the Lighthouse image (Phase 4 rewrites this page).
 
 ### Security layers
 
@@ -1044,7 +1044,7 @@ The one thing you lose by removing Node is agents, because **the Gemini CLI and 
 npm packages**. Claude Code and opencode are standalone binaries and survive. For a Java
 project you'd normally *add* the JDK and keep Node around for those two.
 
-**2. The registry domains in `squid.conf`.** Lighthouse blocks everything not on the
+**2. The registry domains in `squid.d/00-base.conf`.** Lighthouse blocks everything not on the
 allowlist, so a build that downloads dependencies fails until its registry is listed.
 There's a marked block for exactly this:
 
@@ -1076,7 +1076,7 @@ If a build hangs or fails on a download, it's almost always the allowlist. Check
 
 **Going Node-free.** To drop Node entirely, say for a pure Java or Go image, delete the
 NVM/Node `RUN` block and the two `npm install -g` steps for the Gemini CLI and Codex, then
-remove `.npmjs.com` and `.npmjs.org` from `squid.conf`. Alcatraz's own plumbing keeps
+remove `.npmjs.com` and `.npmjs.org` from `squid.d/00-base.conf`. Alcatraz's own plumbing keeps
 working, for the reason above: everything internal goes through `alcatraz-helper`, which
 sits above the runtime layer and has no dependencies. The only real cost is losing the
 Gemini CLI and Codex along with Node, while Claude Code and opencode keep working.
