@@ -16,6 +16,7 @@ import (
 	"github.com/alcatraz/alcatraz/cli/internal/guard"
 	"github.com/alcatraz/alcatraz/cli/internal/modules"
 	"github.com/alcatraz/alcatraz/cli/internal/sessions"
+	"github.com/alcatraz/alcatraz/cli/internal/version"
 	"github.com/alcatraz/alcatraz/cli/internal/workspace"
 	"github.com/alcatraz/alcatraz/cli/pkg/tui"
 	tea "github.com/charmbracelet/bubbletea"
@@ -140,6 +141,7 @@ for managing the Alcatraz isolated sandbox for AI tools.`,
 		testSecurityCmd(),
 		modulesCmd(),
 		tuiCmd(),
+		versionCmd(),
 	)
 	return rootCmd
 }
@@ -215,6 +217,17 @@ spawn, websearch) take effect on the next 'alcatraz run'.`,
 		},
 	}
 	return cmd
+}
+
+func versionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the CLI version",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, args []string) {
+			fmt.Println("alcatraz", version.Version)
+		},
+	}
 }
 
 func tuiCmd() *cobra.Command {
