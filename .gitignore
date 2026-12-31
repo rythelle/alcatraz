@@ -6,6 +6,7 @@
 docker-compose.override.yml
 .claude
 .specs
+docs/specs
 
 # Runtime user data - NEVER commit (mounted workspaces + Mega Brain memory vault)
 /project/*
