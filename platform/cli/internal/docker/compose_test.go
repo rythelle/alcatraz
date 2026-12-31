@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,5 +145,51 @@ func TestExecPassesAPIKeysByName(t *testing.T) {
 		if !found {
 			t.Errorf("%s: no `-e ANTHROPIC_API_KEY` in %v", what, cmd.Args)
 		}
+	}
+}
+
+func TestParseMountedProjectsKeepsOnlyProjectMounts(t *testing.T) {
+	inspect := "/workspace/projects/api\t/home/u/work/api\n" +
+		"/shared-certs\t/var/lib/docker/volumes/x\n" +
+		"/workspace/projects/\t/nope\n" +
+		"/workspace/projects/web\t/home/u/web\n"
+	got := parseMountedProjects(inspect)
+	want := []MountedProject{
+		{Dest: "/workspace/projects/api", Source: "/home/u/work/api"},
+		{Dest: "/workspace/projects/web", Source: "/home/u/web"},
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+// fakeDockerPS puts a `docker` on PATH answering `ps` with the given text.
+func fakeDockerPS(t *testing.T, ps string) *Compose {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *\" ps \"*) printf '%s' '" + ps + "' ;; esac\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return &Compose{ProjectRoot: t.TempDir(), DC: "docker compose",
+		ComposeFile: "c.yml", OverrideFile: "/nonexistent/o.yml"}
+}
+
+func TestStatsRefusesWhenTheGuardIsDown(t *testing.T) {
+	c := fakeDockerPS(t, "")
+	if _, err := c.Stats(); !errors.Is(err, ErrGuardDown) {
+		t.Fatalf("err = %v, want ErrGuardDown", err)
+	}
+}
+
+func TestStatsRunsTheGuardBinaryInStatsMode(t *testing.T) {
+	c := fakeDockerPS(t, "guard running")
+	cmd, err := c.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args := strings.Join(cmd.Args, " "); !strings.HasSuffix(args, "exec -T guard /alcatraz -stats") {
+		t.Errorf("args = %q", args)
 	}
 }

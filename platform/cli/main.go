@@ -634,11 +634,16 @@ func statusCmd() *cobra.Command {
 			c := compose.Ps()
 			c.Stdout = os.Stdout
 			c.Stderr = os.Stderr
-			c.Run()
+			_ = c.Run()
 
 			ws := state.GetWorkspace()
 			fmt.Printf("\nWorkspace: %s\n", ws)
 			fmt.Printf("Mount:     %s -> /workspace\n", ws)
+			if compose.IsRunning("alcatraz") {
+				for _, m := range compose.MountedProjects() {
+					fmt.Printf("Mounted:   %s -> %s\n", m.Source, m.Dest)
+				}
+			}
 			return nil
 		},
 	}
@@ -649,12 +654,10 @@ func statsCmd() *cobra.Command {
 		Use:   "stats",
 		Short: "Token usage/cost report metered by the Guard (per day/model)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !compose.IsRunning("guard") {
-				return fmt.Errorf("Guard is not running. Start the stack first: alcatraz run")
+			c, err := compose.Stats()
+			if err != nil {
+				return err
 			}
-			// Aggregation runs inside the Guard container, where the stats
-			// JSONL lives (audit volume). Same binary, -stats mode.
-			c := compose.ExecRaw("guard", "/alcatraz", "-stats")
 			c.Stdout = os.Stdout
 			c.Stderr = os.Stderr
 			return c.Run()

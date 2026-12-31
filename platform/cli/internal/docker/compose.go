@@ -2,6 +2,7 @@ package docker
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -392,4 +393,44 @@ func EnsureContextDir(projectRoot string) (string, error) {
 	}
 	p = filepath.Clean(p)
 	return p, os.MkdirAll(p, 0755)
+}
+
+// MountedProject is a project bind-mounted at /workspace/projects/<name>.
+type MountedProject struct{ Source, Dest string }
+
+const projectsMount = "/workspace/projects/"
+
+func parseMountedProjects(inspect string) []MountedProject {
+	var out []MountedProject
+	for _, line := range strings.Split(inspect, "\n") {
+		dest, src, ok := strings.Cut(line, "\t")
+		if ok && strings.HasPrefix(dest, projectsMount) && len(dest) > len(projectsMount) {
+			out = append(out, MountedProject{Source: src, Dest: dest})
+		}
+	}
+	return out
+}
+
+// MountedProjects lists the projects the running alcatraz container actually
+// has mounted (nil when it is not running).
+func (c *Compose) MountedProjects() []MountedProject {
+	out, err := exec.Command("docker", "inspect", "-f",
+		`{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}`, "alcatraz").Output()
+	if err != nil {
+		return nil
+	}
+	return parseMountedProjects(string(out))
+}
+
+// ErrGuardDown means the Guard container is not running.
+var ErrGuardDown = errors.New("Guard is not running. Start the stack first: alcatraz run")
+
+// Stats returns the command that prints the token-usage report. The
+// aggregation runs inside the Guard container, where the stats JSONL lives
+// (audit volume): same binary, -stats mode.
+func (c *Compose) Stats() (*exec.Cmd, error) {
+	if !c.IsRunning("guard") {
+		return nil, ErrGuardDown
+	}
+	return c.ExecRaw("guard", "/alcatraz", "-stats"), nil
 }

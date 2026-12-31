@@ -939,16 +939,12 @@ func (a *App) doSnapshot(title string, cmd *exec.Cmd) tea.Cmd {
 	}
 }
 
-// The stats/sessions/checkpoints logic lives in alcatraz.sh; the TUI shows
-// its output the same way the cobra commands delegate to it.
-func (a *App) doShellSnapshot(title, action string) tea.Cmd {
-	cmd := exec.Command("bash", filepath.Join(a.ProjectRoot, "alcatraz.sh"), action)
-	cmd.Dir = a.ProjectRoot
-	return a.doSnapshot(title, cmd)
-}
-
 func (a *App) doStats() tea.Cmd {
-	return a.doShellSnapshot("📊  Token usage (Guard)", "stats")
+	cmd, err := a.Compose.Stats()
+	if err != nil {
+		cmd = exec.Command("echo", err.Error())
+	}
+	return a.doSnapshot("📊  Token usage (Guard)", cmd)
 }
 
 func (a *App) doRebuild() tea.Cmd {
