@@ -3,8 +3,8 @@
 # Injects the SessionStart/SessionEnd hooks into each CLI's config. Idempotent.
 #
 # The hooks are wired whether or not Mega Brain is on: SessionStart also
-# delivers the alcatraz-instructions block (mock list, decision rule, model
-# routing), which every session needs. Each hook checks the module toggles at
+# delivers the alcatraz-instructions block (mock list, decision rule), which
+# every session needs. Each hook checks the module toggles at
 # run time, so with Mega Brain off they load and save no memory.
 set -u
 

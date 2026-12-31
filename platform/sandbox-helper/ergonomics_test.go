@@ -77,21 +77,9 @@ func TestMocksMarkdownFindsProjectFile(t *testing.T) {
 
 // ── instructions ────────────────────────────────────────────────────────────
 
-func tiersFile(t *testing.T) string {
-	p, err := filepath.Abs(filepath.Join("..", "..", "routing", "tiers.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(p); err != nil {
-		t.Skipf("routing/tiers.md not reachable: %v", err)
-	}
-	return p
-}
-
 func TestInstructionsAlwaysCarryMocksAndRationale(t *testing.T) {
-	t.Setenv("ALCATRAZ_MOD_ROUTING", "off")
 	t.Setenv("ALCATRAZ_MOD_MEGABRAIN", "off")
-	out := instructionsBlock("claude", t.TempDir(), tiersFile(t))
+	out := instructionsBlock("claude", t.TempDir())
 	if !strings.HasPrefix(out, "<alcatraz-instructions>") || !strings.HasSuffix(out, "</alcatraz-instructions>\n") {
 		t.Fatalf("block must be wrapped:\n%s", out)
 	}
@@ -100,52 +88,39 @@ func TestInstructionsAlwaysCarryMocksAndRationale(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"Model routing", "Mega Brain"} {
+	for _, unwanted := range []string{"Mega Brain"} {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("module off, yet %q is present", unwanted)
 		}
 	}
 }
 
-func TestInstructionsRoutingPerCLI(t *testing.T) {
-	tiers := tiersFile(t)
+// A leftover toggle from before the removal must change nothing: no CLI is
+// told to delegate to a small model, or to wrap commands in shakedown/slim.
+func TestInstructionsNeverMentionRemovedModules(t *testing.T) {
 	t.Setenv("ALCATRAZ_MOD_ROUTING", "on")
+	t.Setenv("ALCATRAZ_MOD_SHAKEDOWN", "on")
 	t.Setenv("ALCATRAZ_ROUTING_CLAUDE_SMALL", "haiku")
-	t.Setenv("ALCATRAZ_ROUTING_CODEX_SMALL", "")
-
-	claude := instructionsBlock("claude", t.TempDir(), tiers)
-	if !strings.Contains(claude, `subagent_type: "quick"`) || !strings.Contains(claude, "haiku") {
-		t.Errorf("claude routing must name the quick agent and its model:\n%s", claude)
-	}
-	if strings.Contains(claude, "codex exec") {
-		t.Error("claude must not get the codex section")
-	}
-
-	codex := instructionsBlock("codex", t.TempDir(), tiers)
-	if strings.Contains(codex, "codex exec -m") {
-		t.Error("no small codex model set: a half-filled command must not be shown")
-	}
-	if !strings.Contains(codex, "do `small` tasks yourself") {
-		t.Errorf("codex fallback missing:\n%s", codex)
-	}
-
 	t.Setenv("ALCATRAZ_ROUTING_CODEX_SMALL", "gpt-mini")
-	if codex = instructionsBlock("codex", t.TempDir(), tiers); !strings.Contains(codex, "codex exec -m gpt-mini") {
-		t.Errorf("codex routing must carry the model:\n%s", codex)
-	}
-	if !strings.Contains(codex, "do not re-delegate") {
-		t.Error("failure rule must be shared by every CLI")
+	t.Setenv("ALCATRAZ_MOD_MEGABRAIN", "off")
+	for _, tool := range []string{"claude", "codex", "gemini", "opencode"} {
+		out := strings.ToLower(instructionsBlock(tool, t.TempDir()))
+		for _, unwanted := range []string{"routing", "subagent_type", "codex exec", "shakedown", "slim"} {
+			if strings.Contains(out, unwanted) {
+				t.Errorf("%s block mentions %q:\n%s", tool, unwanted, out)
+			}
+		}
 	}
 }
 
 func TestInstructionsMegaBrainPart(t *testing.T) {
 	t.Setenv("ALCATRAZ_MOD_MEGABRAIN", "on")
 	t.Setenv("ALCATRAZ_SPAWN", "")
-	if out := instructionsBlock("claude", t.TempDir(), "/nonexistent"); !strings.Contains(out, "Your persistent memory IS Mega Brain") {
+	if out := instructionsBlock("claude", t.TempDir()); !strings.Contains(out, "Your persistent memory IS Mega Brain") {
 		t.Errorf("reinforcement missing:\n%s", out)
 	}
 	t.Setenv("ALCATRAZ_SPAWN", "1")
-	if out := instructionsBlock("claude", t.TempDir(), "/nonexistent"); strings.Contains(out, "Mega Brain") {
+	if out := instructionsBlock("claude", t.TempDir()); strings.Contains(out, "Mega Brain") {
 		t.Error("disposable spawns have no Mega Brain")
 	}
 }

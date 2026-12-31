@@ -147,12 +147,10 @@ services:
       # request file, and the host performs one approved https GET on its behalf.
       # See websearch.go for the trust model.
       - ./tools/websearch.sh:/home/alcatraz_runner/.local/bin/websearch:ro
-      # AI ergonomics: boot init (git identity, credential helper, routing
-      # agents), the env-only credential helper, and the routing tiers read by
-      # `alcatraz-helper instructions`.
+      # AI ergonomics: boot init (git identity, credential helper) and the
+      # env-only credential helper.
       - ./docker-init/alcatraz-init.sh:/home/alcatraz_runner/.local/bin/alcatraz-init:ro
       - ./docker-init/alcatraz-git-credential.sh:/home/alcatraz_runner/.local/bin/alcatraz-git-credential:ro
-      - ./routing:/etc/alcatraz-routing:ro
       # Mega Brain - command (+ brain alias) and unified hook init
       - ./mega-brain/mega-brain.sh:/home/alcatraz_runner/.local/bin/mega-brain:ro
       - ./mega-brain/mega-brain.sh:/home/alcatraz_runner/.local/bin/brain:ro
@@ -276,12 +274,6 @@ services:
       - ALCATRAZ_MOD_SHAKEDOWN=${ALCATRAZ_MOD_SHAKEDOWN:-off}
       - ALCATRAZ_MOD_SPAWN=${ALCATRAZ_MOD_SPAWN:-off}
       - ALCATRAZ_MOD_WEBSEARCH=${ALCATRAZ_MOD_WEBSEARCH:-off}
-      - ALCATRAZ_MOD_ROUTING=${ALCATRAZ_MOD_ROUTING:-off}
-      # Model routing: small-tier model per CLI (names change often, so they
-      # live in .env). Codex/opencode have no default: unset = no delegation.
-      - ALCATRAZ_ROUTING_CLAUDE_SMALL=${ALCATRAZ_ROUTING_CLAUDE_SMALL:-haiku}
-      - ALCATRAZ_ROUTING_CODEX_SMALL=${ALCATRAZ_ROUTING_CODEX_SMALL:-}
-      - ALCATRAZ_ROUTING_OPENCODE_SMALL=${ALCATRAZ_ROUTING_OPENCODE_SMALL:-}
       # Git identity + repo tokens. Tokens stay in the environment only: the
       # alcatraz-git-credential helper hands them to git at push/fetch time.
       - ALCATRAZ_GIT_NAME=${ALCATRAZ_GIT_NAME:-}

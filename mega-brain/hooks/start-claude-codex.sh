@@ -1,8 +1,8 @@
 #!/bin/bash
 # SessionStart hook adapter (Claude Code and Codex share the same schema).
 # Emits JSON with hookSpecificOutput.additionalContext, made of:
-#   1. the alcatraz-instructions block (always: mock list, decision rule, and
-#      model routing when ALCATRAZ_MOD_ROUTING=on) — see `alcatraz-helper instructions`;
+#   1. the alcatraz-instructions block (always: mock list and decision rule)
+#      — see `alcatraz-helper instructions`;
 #   2. the Mega Brain project context, only when the module is on and this is
 #      not a disposable spawn. For Claude it also bridges Claude's native
 #      memory dir into the vault first (`mega-brain bridge-native`).

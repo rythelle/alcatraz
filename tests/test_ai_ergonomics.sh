@@ -27,7 +27,7 @@ fi
 
 # run_init [VAR=value…] — docker-init/alcatraz-init.sh against the throwaway $H.
 run_init() {
-    env -i PATH="$PATH" ALCATRAZ_HOME="$H" ALCATRAZ_ROUTING_DIR="$ROOT/routing" \
+    env -i PATH="$PATH" ALCATRAZ_HOME="$H"\
         GIT_CONFIG_NOSYSTEM=1 "$@" bash "$ROOT/docker-init/alcatraz-init.sh" >/dev/null 2>&1
 }
 
@@ -79,31 +79,24 @@ run_init
 check "token unset -> credential helper unwired" '! g git config --global --get-regexp "^credential\." >/dev/null'
 check "empty identity is a no-op (previous value kept)" '[ "$(g git config --global user.email)" = "test@example.com" ]'
 
-# ── A: routing agents ───────────────────────────────────────────────────────
-suite "alcatraz-init: model routing agents"
+# ── A: leftover routing agents (the module was removed) ─────────────────────
+suite "alcatraz-init: agents left by the removed routing module"
 H="$TMP/home-routing"
-mkdir -p "$H"
+mkdir -p "$H/.claude/agents" "$H/.config/opencode/agent"
+printf -- '---\nname: quick\nmodel: haiku\n---\n<!-- alcatraz-routing: generated at container boot; edits here are overwritten -->\n' \
+    > "$H/.claude/agents/quick.md"
+cp "$H/.claude/agents/quick.md" "$H/.config/opencode/agent/quick.md"
 run_init ALCATRAZ_MOD_ROUTING=on ALCATRAZ_ROUTING_CLAUDE_SMALL=haiku ALCATRAZ_ROUTING_OPENCODE_SMALL=anthropic/claude-haiku
-check "routing on -> Claude quick agent installed" '[ -f "$H/.claude/agents/quick.md" ]'
-check "Claude agent runs on the configured model" 'grep -q "^model: haiku$" "$H/.claude/agents/quick.md"'
-check "opencode agent installed when a model is given" 'grep -q "^model: anthropic/claude-haiku$" "$H/.config/opencode/agent/quick.md"'
-run_init ALCATRAZ_MOD_ROUTING=off
-check "routing off -> Claude agent removed" '[ ! -e "$H/.claude/agents/quick.md" ]'
-check "routing off -> opencode agent removed" '[ ! -e "$H/.config/opencode/agent/quick.md" ]'
+check "our Claude quick agent is removed, even with a leftover ALCATRAZ_MOD_ROUTING=on" '[ ! -e "$H/.claude/agents/quick.md" ]'
+check "our opencode quick agent is removed" '[ ! -e "$H/.config/opencode/agent/quick.md" ]'
+H="$TMP/home-routing-own"
 mkdir -p "$H/.claude/agents"; echo "my own agent" > "$H/.claude/agents/quick.md"
 run_init ALCATRAZ_MOD_ROUTING=on
-check "a user's own quick.md is never overwritten" 'grep -q "my own agent" "$H/.claude/agents/quick.md"'
-run_init ALCATRAZ_MOD_ROUTING=off
-check "…nor removed" '[ -f "$H/.claude/agents/quick.md" ]'
-H="$TMP/home-routing-evil"
+check "a user's own quick.md is never removed" 'grep -q "my own agent" "$H/.claude/agents/quick.md"'
+H="$TMP/home-routing-fresh"
 mkdir -p "$H"
-run_init ALCATRAZ_MOD_ROUTING=on "ALCATRAZ_ROUTING_CLAUDE_SMALL=x|e touch $TMP/PWNED_sed;#" >/dev/null
-check "sed-flag model runs nothing" '[ ! -e "$TMP/PWNED_sed" ]'
-check "…and installs no agent" '[ ! -e "$H/.claude/agents/quick.md" ]'
-run_init ALCATRAZ_MOD_ROUTING=on "ALCATRAZ_ROUTING_CLAUDE_SMALL=$(printf 'haiku\ntools: Bash')" >/dev/null
-check "newline model adds no frontmatter key" '[ ! -e "$H/.claude/agents/quick.md" ]'
-run_init ALCATRAZ_MOD_ROUTING=on "ALCATRAZ_ROUTING_CLAUDE_SMALL=claude-haiku-5-5@2026&x" >/dev/null
-check "'&' is not a sed back-reference any more" '[ ! -e "$H/.claude/agents/quick.md" ] || grep -q "^model: claude-haiku-5-5@2026&x$" "$H/.claude/agents/quick.md"'
+run_init ALCATRAZ_MOD_ROUTING=on ALCATRAZ_ROUTING_CLAUDE_SMALL=haiku
+check "nothing is installed any more" '[ ! -e "$H/.claude/agents/quick.md" ] && [ ! -e "$H/.config/opencode/agent/quick.md" ]'
 
 # ── SessionStart adapters ───────────────────────────────────────────────────
 suite "SessionStart: instructions block with and without Mega Brain"
@@ -121,7 +114,7 @@ chmod +x "$H/bin/mega-brain"
 hook() {   # <script> <tool> [env…]
     local script="$1" tool="$2"; shift 2
     printf '{"session_id":"s1","cwd":"%s"}' "$TMP/proj" | env -i PATH="$H/bin:$PATH" HOME="$H" \
-        MB_CALLS="$H/calls" ALCATRAZ_HELPER="$HELPER" ALCATRAZ_ROUTING_TIERS="$ROOT/routing/tiers.md" "$@" \
+        MB_CALLS="$H/calls" ALCATRAZ_HELPER="$HELPER" "$@" \
         bash "$ROOT/mega-brain/hooks/$script" $tool
 }
 out="$(hook start-claude-codex.sh claude ALCATRAZ_MOD_MEGABRAIN=off ALCATRAZ_MOD_ROUTING=off)"
@@ -132,7 +125,7 @@ check "MB off: no Mega Brain context, no bridge" '! printf "%s" "$out" | grep -q
 out="$(hook start-claude-codex.sh claude ALCATRAZ_MOD_MEGABRAIN=on ALCATRAZ_MOD_ROUTING=on ALCATRAZ_ROUTING_CLAUDE_SMALL=haiku)"
 check "MB on: Mega Brain context appended for claude" 'printf "%s" "$out" | grep -q "MEGA-BRAIN-CONTEXT context-md --for claude"'
 check "MB on: reinforcement in the block" 'printf "%s" "$out" | grep -q "Your persistent memory IS Mega Brain"'
-check "routing on: Claude told to use the quick agent" 'printf "%s" "$out" | grep -q "subagent_type"'
+check "leftover ALCATRAZ_MOD_ROUTING=on adds no routing rule" '! printf "%s" "$out" | grep -qi "subagent_type\|routing"'
 check "MB on + claude: native memory bridged" 'grep -q "^bridge-native $H/.claude/projects/.*-proj/memory$" "$H/calls"'
 
 rm -f "$H/calls"
@@ -148,6 +141,15 @@ check "gemini: instructions without hookEventName" \
 rm -f "$H/calls"
 hook session-end.sh claude ALCATRAZ_MOD_MEGABRAIN=on >/dev/null
 check "session end links the session id to the task" 'grep -q "^link-session s1$" "$H/calls"'
+
+# ── Removed modules leave nothing behind in what the sandbox runs or reads ──
+suite "removed modules: no leftovers"
+LEFTOVER_PATHS=(docker-compose.go.yml .env.example docker-init mega-brain tools platform/sandbox-helper)
+leftovers() {   # <extended regex> -> matching lines, if any
+    (cd "$ROOT" && grep -rnIiE "$1" "${LEFTOVER_PATHS[@]}" --exclude='*_test.go' 2>/dev/null)
+}
+check "no routing leftovers" \
+    '[ -z "$(leftovers "ALCATRAZ_MOD_ROUTING|ALCATRAZ_ROUTING_|/etc/alcatraz-routing|model routing|routing tiers")" ]'
 
 echo ""
 echo "Result: $pass passed, $fail failed"

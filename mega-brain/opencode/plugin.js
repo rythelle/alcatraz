@@ -1,7 +1,7 @@
 // Alcatraz - opencode plugin: inject the session-start context.
 //
-// The context is the alcatraz-instructions block (always: mock list, decision
-// rule, model routing when on) plus the Mega Brain project context (only when
+// The context is the alcatraz-instructions block (always: mock list and decision
+// rule) plus the Mega Brain project context (only when
 // ALCATRAZ_MOD_MEGABRAIN is on and this is not a disposable spawn) — the same
 // pair the Claude/Codex/Gemini SessionStart hooks deliver.
 //
