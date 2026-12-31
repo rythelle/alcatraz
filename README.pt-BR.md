@@ -910,7 +910,7 @@ O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS
 | Usuário       | Roda como `uid 1000` (`alcatraz_runner`), `no-new-privileges: true`                   |
 | Capabilities  | `cap_drop: ALL` e devolve apenas `CHOWN`, `SETUID`, `SETGID`, `KILL`                  |
 | Syscalls      | Perfil seccomp que **nega por padrão**: só uma allowlist explícita passa. `ptrace`, `mount`, `BPF`, `io_uring`, `perf_event_open`, módulos de kernel, namespaces e afins são bloqueados |
-| Recursos      | 1.5 CPUs, 4 GB de RAM, swap desligado, `pids_limit` 1024, timeout de 5 minutos por comando |
+| Recursos      | 1.5 CPUs, 4 GB de RAM, swap desligado, `pids_limit` 2048, timeout de 5 minutos por comando |
 
 > **Como a fronteira de rede funciona.** A sandbox e o backend ficam numa rede Docker
 > marcada como `internal: true`, que **não tem rota para a internet**. O Lighthouse é o

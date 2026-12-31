@@ -904,7 +904,7 @@ Lighthouse (Squid) also explicitly blocks known DNS-over-HTTPS endpoints, to sto
 | User         | Runs as `uid 1000` (`alcatraz_runner`), `no-new-privileges: true`                      |
 | Capabilities | `cap_drop: ALL`, then adds back only `CHOWN`, `SETUID`, `SETGID`, `KILL`               |
 | Syscalls     | **Default-deny** seccomp profile: only an explicit allowlist gets through. `ptrace`, `mount`, `BPF`, `io_uring`, `perf_event_open`, kernel modules, namespaces and so on are blocked |
-| Resources    | 1.5 CPUs, 4 GB RAM, swap disabled, `pids_limit` 1024, 5-minute command timeout          |
+| Resources    | 1.5 CPUs, 4 GB RAM, swap disabled, `pids_limit` 2048, 5-minute command timeout          |
 
 > **How the network boundary works.** The sandbox and the backend sit on a Docker network
 > marked `internal: true`, which has **no route to the internet**. Lighthouse is the only
