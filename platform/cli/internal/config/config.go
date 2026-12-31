@@ -150,14 +150,3 @@ func CollectAPIEnvArgs() []string {
 	}
 	return names
 }
-
-// NextAction file for post-TUI actions.
-const nextActionFile = ".alcatraz-next-action"
-
-// WriteNextAction writes a post-TUI action. target may itself contain '|'
-// (e.g. a shell-run command); the alcatraz wrapper preserves everything after
-// the first separator.
-func WriteNextAction(projectRoot, action, target string) error {
-	path := filepath.Join(projectRoot, nextActionFile)
-	return os.WriteFile(path, []byte(fmt.Sprintf("%s|%s", action, target)), 0644)
-}

@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
@@ -112,13 +111,7 @@ func main() {
 for managing the Alcatraz isolated sandbox for AI tools.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// No args → launch TUI
-			app, err := tui.NewApp(projectRoot, false, nil)
-			if err != nil {
-				return err
-			}
-			p := tea.NewProgram(app, tea.WithAltScreen())
-			_, err = p.Run()
-			return err
+			return runTUI()
 		},
 	}
 
@@ -130,7 +123,6 @@ for managing the Alcatraz isolated sandbox for AI tools.`,
 		removeCmd(),
 		execCmd(),
 		shellCmd(),
-		shellRunCmd(),
 		gateModule(spawnCmd(), "spawn"),
 		gateModuleAny(spawnWatchCmd(), "spawn", "websearch"),
 		stopCmd(),
@@ -225,13 +217,7 @@ func tuiCmd() *cobra.Command {
 		Use:   "tui",
 		Short: "Launch the interactive TUI",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			app, err := tui.NewApp(projectRoot, false, nil)
-			if err != nil {
-				return err
-			}
-			p := tea.NewProgram(app, tea.WithAltScreen())
-			_, err = p.Run()
-			return err
+			return runTUI()
 		},
 	}
 }
@@ -501,105 +487,113 @@ func shellCmd() *cobra.Command {
 		Use:   "shell [PATH|ALIAS]",
 		Short: "Open an interactive shell (starts container if needed)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := ""
+			arg := ""
 			if len(args) > 0 {
-				path = workspace.NormalizePath(args[0])
-				if resolved, ok := wsMgr.Resolve(path); ok {
-					path = resolved
-				}
+				arg = args[0]
 			}
-
-			// Resolve the target workspace: an explicit arg, else the saved one.
-			absPath := ""
-			if path != "" {
-				if _, err := os.Stat(path); err != nil {
-					return fmt.Errorf("directory does not exist: %s", path)
-				}
-				absPath, _ = filepath.Abs(path)
-				state.SetWorkspace(absPath)
-			} else {
-				absPath = state.GetWorkspace()
-			}
-
-			workdir := "/workspace"
-			if absPath != "" {
-				workdir = "/workspace/projects/" + filepath.Base(absPath)
-			}
-
-			checkpoint.Auto(projectRoot, "auto: session start")
-
-			// (Re)start only when necessary: the container is down, or the target
-			// project isn't mounted in the running one (e.g. the workspace was
-			// switched via the TUI without a restart). Otherwise reuse the running
-			// container so other active shell sessions survive.
-			if running := compose.IsRunning("alcatraz"); !running || !compose.ProjectMounted(absPath) {
-				if running {
-					fmt.Printf("⚠  Restarting to mount %s — other active shell sessions will close.\n", filepath.Base(absPath))
-				}
-				if err := startWithWorkspace(absPath); err != nil {
-					return err
-				}
-				if absPath != "" {
-					fmt.Printf("✓ Alcatraz running with %s\n\n", absPath)
-				}
-			}
-
-			envArgs := config.CollectAPIEnvArgs()
-			c := compose.ExecInteractive("alcatraz", workdir, envArgs...)
-
-			// Replace this process with `docker compose exec -it` so the
-			// interactive shell gets the host TTY directly. Keeping the Go
-			// process in between (exec.Command + Run) can break raw input
-			// mode for CLIs like opencode, where Enter stops working.
-			dockerPath, err := exec.LookPath(c.Path)
-			if err != nil {
-				return fmt.Errorf("docker not found: %v", err)
-			}
-			if err := syscall.Exec(dockerPath, c.Args, inheritEnv(c)); err != nil {
-				return fmt.Errorf("failed to exec docker: %v", err)
-			}
-			return nil
+			return openShell(arg)
 		},
 	}
 }
 
-// shellRunCmd opens an interactive shell that first runs the given command
-// (e.g. a session-resume command) and then drops into normal bash. Used by the
-// TUI Sessions screen via the post-TUI next-action; hidden from normal help.
-func shellRunCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:    "shell-run [command...]",
-		Short:  "Open a shell that runs a command first, then stays interactive",
-		Hidden: true,
-		// The args are the inner command (e.g. `claude --resume <id>`); they
-		// are re-joined verbatim, so cobra must not try to parse flags like
-		// --resume as its own.
-		DisableFlagParsing: true,
-		Args:               cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			runCmd := strings.Join(args, " ")
-			absPath := state.GetWorkspace()
-			workdir := "/workspace"
-			if absPath != "" {
-				workdir = "/workspace/projects/" + filepath.Base(absPath)
-			}
-			if running := compose.IsRunning("alcatraz"); !running || !compose.ProjectMounted(absPath) {
-				if err := startWithWorkspace(absPath); err != nil {
-					return err
-				}
-			}
-			envArgs := config.CollectAPIEnvArgs()
-			c := compose.ExecInteractiveRun("alcatraz", workdir, runCmd, envArgs...)
-			dockerPath, err := exec.LookPath(c.Path)
-			if err != nil {
-				return fmt.Errorf("docker not found: %v", err)
-			}
-			if err := syscall.Exec(dockerPath, c.Args, inheritEnv(c)); err != nil {
-				return fmt.Errorf("failed to exec docker: %v", err)
-			}
-			return nil
-		},
+// openShell starts the sandbox if needed and replaces this process with an
+// interactive shell in it. arg is an optional PATH or workspace alias.
+func openShell(arg string) error {
+	path := ""
+	if arg != "" {
+		path = workspace.NormalizePath(arg)
+		if resolved, ok := wsMgr.Resolve(path); ok {
+			path = resolved
+		}
 	}
+
+	// Resolve the target workspace: an explicit arg, else the saved one.
+	absPath := ""
+	if path != "" {
+		if _, err := os.Stat(path); err != nil {
+			return fmt.Errorf("directory does not exist: %s", path)
+		}
+		absPath, _ = filepath.Abs(path)
+		state.SetWorkspace(absPath)
+	} else {
+		absPath = state.GetWorkspace()
+	}
+
+	workdir := "/workspace"
+	if absPath != "" {
+		workdir = "/workspace/projects/" + filepath.Base(absPath)
+	}
+
+	checkpoint.Auto(projectRoot, "auto: session start")
+
+	// (Re)start only when necessary: the container is down, or the target
+	// project isn't mounted in the running one (e.g. the workspace was
+	// switched via the TUI without a restart). Otherwise reuse the running
+	// container so other active shell sessions survive.
+	if running := compose.IsRunning("alcatraz"); !running || !compose.ProjectMounted(absPath) {
+		if running {
+			fmt.Printf("⚠  Restarting to mount %s — other active shell sessions will close.\n", filepath.Base(absPath))
+		}
+		if err := startWithWorkspace(absPath); err != nil {
+			return err
+		}
+		if absPath != "" {
+			fmt.Printf("✓ Alcatraz running with %s\n\n", absPath)
+		}
+	}
+
+	envArgs := config.CollectAPIEnvArgs()
+	c := compose.ExecInteractive("alcatraz", workdir, envArgs...)
+
+	return execReplace(c)
+}
+
+// openShellRunning opens an interactive shell in the sandbox that first runs
+// command (e.g. a session-resume command) and then stays open.
+func openShellRunning(command string) error {
+	absPath := state.GetWorkspace()
+	workdir := "/workspace"
+	if absPath != "" {
+		workdir = "/workspace/projects/" + filepath.Base(absPath)
+	}
+	if running := compose.IsRunning("alcatraz"); !running || !compose.ProjectMounted(absPath) {
+		if err := startWithWorkspace(absPath); err != nil {
+			return err
+		}
+	}
+	envArgs := config.CollectAPIEnvArgs()
+	return execReplace(compose.ExecInteractiveRun("alcatraz", workdir, command, envArgs...))
+}
+
+// runTUI runs the interactive TUI and then, if it asked for one, opens a shell.
+func runTUI() error {
+	app, err := tui.NewApp(projectRoot, false, nil)
+	if err != nil {
+		return err
+	}
+	final, err := tea.NewProgram(app, tea.WithAltScreen()).Run()
+	if err != nil {
+		return err
+	}
+	a, ok := final.(*tui.App)
+	if !ok {
+		return nil
+	}
+	return runPostAction(a.Post)
+}
+
+func runPostAction(p tui.PostAction) error {
+	switch p.Kind {
+	case "shell":
+		restoreTerminal()
+		fmt.Println("\nOpening shell...")
+		return openShell("")
+	case "shell-run":
+		restoreTerminal()
+		fmt.Println("\nOpening shell and running:", p.Command)
+		return openShellRunning(p.Command)
+	}
+	return nil
 }
 
 func stopCmd() *cobra.Command {

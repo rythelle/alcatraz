@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
-	"github.com/alcatraz/alcatraz/cli/internal/config"
 	"github.com/alcatraz/alcatraz/cli/internal/sessions"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -136,13 +135,12 @@ func (a *App) handleSessionsKeys(msg tea.KeyMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 
-// doSessionResumeQuit records a shell-run next-action (the resume command) and
-// exits the TUI; the wrapper then opens a shell that runs it and stays open.
+// doSessionResumeQuit exits the TUI asking the CLI to open a shell that runs
+// the resume command first and then stays open.
 func (a *App) doSessionResumeQuit(command string) func() tea.Cmd {
 	return func() tea.Cmd {
 		return func() tea.Msg {
-			config.WriteNextAction(a.ProjectRoot, "shell-run", command)
-			return ShellQuitMsg{}
+			return ShellQuitMsg{Post: PostAction{Kind: "shell-run", Command: command}}
 		}
 	}
 }

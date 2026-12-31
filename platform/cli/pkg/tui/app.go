@@ -64,7 +64,12 @@ type (
 		Title     string
 		OnSuccess tea.Msg
 	}
-	ShellQuitMsg struct{}
+	// PostAction is what the CLI does after the TUI exits.
+	PostAction struct {
+		Kind    string // "" (nothing), "shell" or "shell-run"
+		Command string // for "shell-run": the command to run before the shell stays open
+	}
+	ShellQuitMsg struct{ Post PostAction }
 )
 
 // MenuItem represents a dashboard menu entry.
@@ -119,6 +124,7 @@ type App struct {
 	DetectedProjects []string // from PROJECT_PATHS env
 	WSCursor         int
 	SessionItems     []SessionItem
+	Post             PostAction // what to do once the TUI has exited
 	SessionCursor    int
 	SessionScroll    int // index of the first visible row
 
@@ -429,6 +435,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Batch(cmds...)
 
 	case ShellQuitMsg:
+		a.Post = msg.Post
 		return a, tea.Quit
 
 	case SessionsLoadedMsg:
@@ -834,17 +841,10 @@ func (a *App) startContainers(then func() tea.Cmd, restart bool) tea.Cmd {
 	}
 }
 
-// doShellQuit records the shell next-action and exits the TUI. The wrapper
-// script opens the interactive shell after the TUI terminates.
+// doShellQuit exits the TUI asking the CLI to open the interactive shell.
 func (a *App) doShellQuit(path string) func() tea.Cmd {
 	return func() tea.Cmd {
-		return func() tea.Msg {
-			if path == "" {
-				path = filepath.Join(a.ProjectRoot, "project")
-			}
-			config.WriteNextAction(a.ProjectRoot, "shell", path)
-			return ShellQuitMsg{}
-		}
+		return func() tea.Msg { return ShellQuitMsg{Post: PostAction{Kind: "shell"}} }
 	}
 }
 
