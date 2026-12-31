@@ -17,7 +17,7 @@ import (
 
 func main() {
 	check := flag.Bool("check", false, "read a payload from stdin, write the sanitized result to stdout, and exit (uses the same engine and rules file as the live proxy)")
-	stats := flag.Bool("stats", false, "print the aggregated token-usage report and exit (used by './alcatraz.sh stats' via docker exec)")
+	stats := flag.Bool("stats", false, "print the aggregated token-usage report and exit (used by 'alcatraz stats' via docker exec)")
 	flag.Parse()
 
 	cfg, err := shared.LoadConfig()

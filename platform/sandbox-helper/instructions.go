@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// moduleOn reads a resolved ALCATRAZ_MOD_* toggle. The CLI/alcatraz.sh resolve
+// moduleOn reads a resolved ALCATRAZ_MOD_* toggle. The CLI resolves
 // every module once and pass the result down, so an unset variable means the
 // module's default — off for every module this block cares about.
 func moduleOn(key string) bool {

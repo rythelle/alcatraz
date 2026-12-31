@@ -559,7 +559,7 @@ that module is on.
 
 ## Commands
 
-Everything goes through `alcatraz`. The older `./alcatraz.sh` script still works as a fallback, but the CLI is the interface to use.
+Everything goes through `alcatraz`.
 
 ```bash
 alcatraz                          # Interactive TUI
@@ -794,7 +794,7 @@ Copy `.env.example` to `.env` and adjust it. Docker Compose reads `.env` automat
 | `ALCATRAZ_SEARXNG_URL` | (none) | websearch, host side: base URL of a SearXNG instance returning JSON. |
 
 The `ALCATRAZ_MOD_*` block is the single source of truth for module state, shared by the
-CLI, the TUI Modules screen and `alcatraz.sh`. A value set in the environment overrides the
+CLI and the TUI Modules screen. A value set in the environment overrides the
 `.env` line. An existing install with no module block gets the defaults injected once, with
 a notice, so nobody loses a feature silently.
 

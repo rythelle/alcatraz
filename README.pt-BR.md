@@ -563,7 +563,7 @@ memória do Mega Brain quando esse módulo está ligado.
 
 ## Comandos
 
-Tudo passa pelo `alcatraz`. O script antigo `./alcatraz.sh` ainda funciona como alternativa, mas a CLI é a interface a usar.
+Tudo passa pelo `alcatraz`.
 
 ```bash
 alcatraz                          # TUI interativa
@@ -799,7 +799,7 @@ Copie o `.env.example` para `.env` e ajuste. O Docker Compose lê o `.env` autom
 | `ALCATRAZ_SEARXNG_URL` | (nenhum) | websearch, lado host: URL base de uma instância SearXNG que devolva JSON. |
 
 O bloco `ALCATRAZ_MOD_*` é a fonte única da verdade para o estado dos módulos,
-compartilhada pela CLI, pela tela Modules da TUI e pelo `alcatraz.sh`. Um valor definido no
+compartilhada pela CLI e pela tela Modules da TUI. Um valor definido no
 ambiente sobrescreve a linha do `.env`. Uma instalação existente sem o bloco de módulos
 recebe os padrões injetados uma vez, com um aviso, então ninguém perde um recurso em
 silêncio.

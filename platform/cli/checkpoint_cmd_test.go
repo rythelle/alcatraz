@@ -23,7 +23,7 @@ func runCobra(t *testing.T, mk func() *cobra.Command, args ...string) (string, e
 }
 
 // The checkpoint commands must work in a project root that has no
-// alcatraz.sh at all: nothing may shell out to the script any more.
+// bash script at all: nothing may shell out to one any more.
 func TestCheckpointCommandsNeedNoScript(t *testing.T) {
 	clearRemovedEnv(t)
 	t.Setenv("ALCATRAZ_MOD_CHECKPOINTS", "")

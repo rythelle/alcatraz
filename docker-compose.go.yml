@@ -261,7 +261,7 @@ services:
       - NPM_CONFIG_CACHE=/tmp/.npm
       - CLAUDE_CODE_DISABLE_TELEMETRY=true
       - NODE_VERSION=${NODE_VERSION:-22.19}
-      # Module toggles resolved by the CLI/alcatraz.sh and passed down (the
+      # Module toggles resolved by the CLI and passed down (the
       # single resolution point). The container's shims/hooks read these to
       # self-disable. Defaults here match the module defaults so a bare
       # `docker compose up` still behaves sanely. See internal/modules.

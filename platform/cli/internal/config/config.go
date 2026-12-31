@@ -22,7 +22,7 @@ func NewState(projectRoot string) *State {
 }
 
 // GetWorkspace returns the active workspace: the one saved in the state file,
-// else $ALCATRAZ_WORKSPACE, else <root>/project (the order alcatraz.sh used).
+// else $ALCATRAZ_WORKSPACE, else <root>/project (the order the old bash CLI used).
 func (s *State) GetWorkspace() string {
 	if ws, ok := s.SavedWorkspace(); ok {
 		return ws

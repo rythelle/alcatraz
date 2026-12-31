@@ -6,7 +6,7 @@ import (
 	"io"
 )
 
-// The Write* functions print what the old alcatraz.sh printed for each
+// The Write* functions print what the old bash CLI printed for each
 // command ([INFO]/[✓]/[WARN] lines). Failures are returned, not printed: the
 // CLI turns them into an error exit, the TUI shows them as "[✗] …".
 

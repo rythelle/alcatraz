@@ -588,29 +588,44 @@ func (a *App) runDirectCommand() tea.Cmd {
 	return nil
 }
 
-// ResolveProjectRoot finds the alcatraz project root.
-// Priority: ALCATRAZ_ROOT env var (set by the wrapper script) → walk up from cwd.
-func ResolveProjectRoot() string {
-	if root := os.Getenv("ALCATRAZ_ROOT"); root != "" {
-		if _, err := os.Stat(filepath.Join(root, "docker-compose.go.yml")); err == nil {
-			return root
-		}
-	}
-
-	dir, _ := os.Getwd()
+// FindRootFrom returns the nearest ancestor of start (start included) that
+// holds docker-compose.go.yml, or "".
+func FindRootFrom(start string) string {
+	dir := start
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "docker-compose.go.yml")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			break
+			return ""
 		}
 		dir = parent
 	}
+}
 
-	dir, _ = os.Getwd()
-	return dir
+// ResolveProjectRoot finds the alcatraz project root: $ALCATRAZ_ROOT, else the
+// repo the (symlink-resolved) executable lives in, else the working
+// directory's parents. The executable comes before the working directory so
+// `alcatraz run /some/project` works from anywhere.
+func ResolveProjectRoot() string {
+	if root := os.Getenv("ALCATRAZ_ROOT"); root != "" {
+		if _, err := os.Stat(filepath.Join(root, "docker-compose.go.yml")); err == nil {
+			return root
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			if root := FindRootFrom(filepath.Dir(real)); root != "" {
+				return root
+			}
+		}
+	}
+	cwd, _ := os.Getwd()
+	if root := FindRootFrom(cwd); root != "" {
+		return root
+	}
+	return cwd
 }
 
 // ── Command implementations ──

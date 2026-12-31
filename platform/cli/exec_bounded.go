@@ -27,7 +27,7 @@ func execTimeout() time.Duration {
 }
 
 // runBounded runs c and stops it (SIGTERM, then kill after 2s) once limit has
-// passed. It prints what the old alcatraz.sh printed and returns the exit
+// passed. It prints what the old bash CLI printed and returns the exit
 // status: 0, the command's own, or 124 for a timeout.
 func runBounded(c *exec.Cmd, limit time.Duration, out, errw io.Writer) int {
 	if err := c.Start(); err != nil {

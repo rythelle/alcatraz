@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression tests for workspace checkpoints in alcatraz.sh.
+# Regression tests for workspace checkpoints in the Go CLI.
 #
 # Why this matters: the project folder is mounted read-write in the sandbox,
 # so its .git/config is attacker-controlled. Checkpoints run git on the HOST;

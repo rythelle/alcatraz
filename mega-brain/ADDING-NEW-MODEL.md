@@ -16,7 +16,7 @@ memory **auto-save**.
 | `docker-init/mega-brain-init.sh` | Injecting the `SessionStart`/`SessionEnd` hook into the model config at boot |
 | `mega-brain/hooks/` | Hook adapters (wrap `mega-brain context-md` in the model's JSON) |
 | `mega-brain/{model}/` | Instruction file in the model's native format |
-| `alcatraz.sh` | Credential detection on `run` and API-key injection on `exec`/`shell` |
+| `platform/cli/internal/config/config.go` | API-key injection on `exec`/`shell` (`CollectAPIEnvArgs`) |
 | `README.md` | Usage docs |
 
 ---
@@ -30,7 +30,7 @@ RUN . "$NVM_DIR/nvm.sh" && \
     npm install -g @new-model/cli && npm cache clean --force || echo "new model install failed"
 ```
 
-**Requires rebuild:** `./alcatraz.sh clean && ./alcatraz.sh build`
+**Requires rebuild:** `alcatraz clean && alcatraz build`
 
 ---
 
@@ -41,7 +41,7 @@ acl allowed_domains dstdomain .api.new-model.com
 acl allowed_domains dstdomain .auth.new-model.com
 ```
 
-Rebuild needed (`squid.conf` is copied at build): `./alcatraz.sh build`.
+Rebuild needed (`squid.conf` is copied at build): `alcatraz build`.
 
 ---
 
@@ -50,7 +50,7 @@ Rebuild needed (`squid.conf` is copied at build): `./alcatraz.sh build`.
 - **OAuth** (browser login): credentials stored in named volume or tmpfs, authenticate inside
   the container. Do not bind mount host credential files - users authenticate once in the
   container and credentials persist in the volume.
-- **API key**: nothing to mount. Add the key in `alcatraz.sh` -> `collect_api_env_args`
+- **API key**: nothing to mount. Add the key name to `apiKeyNames` in `platform/cli/internal/config/config.go`
   (injected into every `exec`/`shell`).
 
 ---
@@ -136,7 +136,7 @@ Add the model to the credentials section and to the per-model auto-load table in
 - [ ] CLI installed in the Dockerfile and image rebuilt; `--version` works
 - [ ] API domains in `squid.conf`; `curl` to the API is not blocked
 - [ ] Credentials (volume-stored OAuth **or** API key in `collect_api_env_args`)
-- [ ] `./alcatraz.sh run` shows the correct credential status
+- [ ] `alcatraz run` starts the sandbox and the new tool can authenticate
 
 **Mega Brain:**
 - [ ] Hook adapter (reused or new) in `mega-brain/hooks/`

@@ -473,7 +473,7 @@ main() {
     echo -e "${BLUE}╚════════════════════════════════════════════════════╝${NC}"
     echo ""
     
-    # Detect Docker Compose V2 (plugin) or V1 (standalone) - same logic as alcatraz.sh
+    # Detect Docker Compose V2 (plugin) or V1 (standalone)
     if docker compose version &>/dev/null 2>&1; then
         DC="docker compose"
     elif command -v docker-compose &>/dev/null; then

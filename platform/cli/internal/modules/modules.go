@@ -9,7 +9,7 @@
 //  2. The matching line in `.env`.
 //  3. The module's built-in default.
 //
-// Both the Go CLI and alcatraz.sh compute state the same way; nothing else
+// The Go CLI is the only place that computes module state; nothing else
 // checks the env on its own.
 package modules
 

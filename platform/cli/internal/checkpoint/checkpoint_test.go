@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// projectWith builds a project root (no alcatraz.sh anywhere) whose saved
+// projectWith builds a project root (no bash CLI anywhere) whose saved
 // workspace is a git repo, and points the checkpoint store at a temp dir.
 func projectWith(t *testing.T, env string) (root, ws string) {
 	t.Helper()

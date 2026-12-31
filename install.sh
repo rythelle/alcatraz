@@ -2,7 +2,7 @@
 # Alcatraz installer
 # Usage:
 #   git clone https://github.com/USER/alcatraz && cd alcatraz && ./install.sh
-#   To update: git pull && ./install.sh
+#   To update: git pull && ./install.sh (rebuilds the CLI)
 
 set -euo pipefail
 
@@ -67,9 +67,8 @@ build_cli() {
 
 link_binary() {
     mkdir -p "$BIN_DIR"
-    chmod +x "$SOURCE_DIR/alcatraz"
-    ln -sf "$SOURCE_DIR/alcatraz" "$BIN_LINK"
-    log_success "Linked: $BIN_LINK -> $SOURCE_DIR/alcatraz"
+    ln -sf "$SOURCE_DIR/platform/cli/alcatraz-cli" "$BIN_LINK"
+    log_success "Linked: $BIN_LINK -> $SOURCE_DIR/platform/cli/alcatraz-cli"
 }
 
 add_to_path() {
