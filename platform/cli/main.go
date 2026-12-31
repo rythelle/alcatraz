@@ -542,7 +542,7 @@ func shellCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("docker not found: %v", err)
 			}
-			if err := syscall.Exec(dockerPath, c.Args, c.Env); err != nil {
+			if err := syscall.Exec(dockerPath, c.Args, inheritEnv(c)); err != nil {
 				return fmt.Errorf("failed to exec docker: %v", err)
 			}
 			return nil
@@ -581,7 +581,7 @@ func shellRunCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("docker not found: %v", err)
 			}
-			if err := syscall.Exec(dockerPath, c.Args, c.Env); err != nil {
+			if err := syscall.Exec(dockerPath, c.Args, inheritEnv(c)); err != nil {
 				return fmt.Errorf("failed to exec docker: %v", err)
 			}
 			return nil
@@ -778,4 +778,14 @@ func testSecurityCmd() *cobra.Command {
 			return c.Run()
 		},
 	}
+}
+
+// inheritEnv is the environment a replaced process must get. exec.Command
+// leaves Env nil, and syscall.Exec turns a nil environment into an EMPTY one:
+// with API keys passed by name, docker would find no value for them.
+func inheritEnv(c *exec.Cmd) []string {
+	if c.Env != nil {
+		return c.Env
+	}
+	return os.Environ()
 }

@@ -130,16 +130,21 @@ func LoadProjectPaths(projectRoot string) []string {
 	return nil
 }
 
-// CollectAPIEnvArgs collects API keys from environment.
+// apiKeyNames are the host variables forwarded into the sandbox.
+var apiKeyNames = []string{"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"}
+
+// CollectAPIEnvArgs returns the NAMES of the API keys set in the host
+// environment. Callers pass each as `-e NAME` with no value: docker then reads
+// it from its own environment, so a key never appears in argv (ps,
+// /proc/<pid>/cmdline).
 func CollectAPIEnvArgs() []string {
-	var args []string
-	keys := []string{"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"}
-	for _, key := range keys {
-		if val := os.Getenv(key); val != "" {
-			args = append(args, fmt.Sprintf("%s=%s", key, val))
+	var names []string
+	for _, k := range apiKeyNames {
+		if os.Getenv(k) != "" {
+			names = append(names, k)
 		}
 	}
-	return args
+	return names
 }
 
 // NextAction file for post-TUI actions.

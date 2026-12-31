@@ -3,6 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -20,5 +22,39 @@ func TestSavedWorkspaceHasNoDefault(t *testing.T) {
 	}
 	if ws, ok := s.SavedWorkspace(); !ok || ws != "/w/p" {
 		t.Fatalf("SavedWorkspace = %q %v", ws, ok)
+	}
+}
+
+func clearAPIKeys(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+}
+
+// A key's VALUE must never be part of what is handed to `docker exec`: argv is
+// readable by every local user (ps, /proc/<pid>/cmdline).
+func TestCollectAPIEnvArgsReturnsNamesNotValues(t *testing.T) {
+	clearAPIKeys(t)
+	t.Setenv("OPENAI_API_KEY", "sk-secret-2")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-secret-1")
+	got := CollectAPIEnvArgs()
+	want := []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CollectAPIEnvArgs = %v, want %v", got, want)
+	}
+	for _, a := range got {
+		if strings.Contains(a, "sk-secret") || strings.Contains(a, "=") {
+			t.Errorf("%q carries a value", a)
+		}
+	}
+}
+
+func TestCollectAPIEnvArgsSkipsUnsetAndEmpty(t *testing.T) {
+	clearAPIKeys(t)
+	t.Setenv("GOOGLE_API_KEY", "")
+	if got := CollectAPIEnvArgs(); len(got) != 0 {
+		t.Errorf("CollectAPIEnvArgs = %v, want none", got)
 	}
 }

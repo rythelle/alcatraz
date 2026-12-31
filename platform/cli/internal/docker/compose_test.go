@@ -2,9 +2,12 @@ package docker
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alcatraz/alcatraz/cli/internal/config"
 )
 
 // isolateVault keeps the developer's own vault settings out of the tests.
@@ -112,5 +115,34 @@ func TestGenerateOverrideRefusesVaultLayoutClash(t *testing.T) {
 	t.Setenv("MEGABRAIN_GROUP_DIR", "../x")
 	if err := c.GenerateOverride(filepath.Join(root, "api"), nil); err == nil {
 		t.Error("a group dir with a path in it must be refused")
+	}
+}
+
+func TestExecPassesAPIKeysByName(t *testing.T) {
+	for _, k := range []string{"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "sk-secret-value")
+	c := &Compose{ProjectRoot: t.TempDir(), DC: "docker compose",
+		ComposeFile: "c.yml", OverrideFile: "/nonexistent/override.yml"}
+	envArgs := config.CollectAPIEnvArgs()
+	for what, cmd := range map[string]*exec.Cmd{
+		"Exec":               c.Exec("alcatraz", "true", envArgs...),
+		"ExecInteractive":    c.ExecInteractive("alcatraz", "/workspace", envArgs...),
+		"ExecInteractiveRun": c.ExecInteractiveRun("alcatraz", "/workspace", "claude", envArgs...),
+	} {
+		found := false
+		for i, a := range cmd.Args {
+			if strings.Contains(a, "sk-secret-value") {
+				t.Errorf("%s: argument %q carries the key's value", what, a)
+			}
+			if a == "-e" && i+1 < len(cmd.Args) && cmd.Args[i+1] == "ANTHROPIC_API_KEY" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: no `-e ANTHROPIC_API_KEY` in %v", what, cmd.Args)
+		}
 	}
 }
