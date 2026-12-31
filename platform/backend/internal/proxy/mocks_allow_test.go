@@ -19,8 +19,22 @@ import (
 
 func packRules(t *testing.T, dir string) *rules.RuleSet {
 	t.Helper()
-	vals, _ := mocks.Load(dir, AcceptProjectMock)
+	vals, _ := mocks.Load(dir, "", AcceptProjectMock)
 	return rules.WithExtraAllow(&rules.RuleSet{}, vals)
+}
+
+// approveAll writes a host approvals file listing values.
+func approveAll(t *testing.T, values ...string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, v := range values {
+		b.WriteString(mocks.Hash(v) + "\n")
+	}
+	p := filepath.Join(t.TempDir(), mocks.ApprovalsFileName)
+	if err := os.WriteFile(p, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func TestMockPackValuesPassIntact(t *testing.T) {
@@ -55,7 +69,8 @@ func TestProjectMocksFileIsAllowedAndReloaded(t *testing.T) {
 	w := rules.NewWatcher(filepath.Join(t.TempDir(), "absent.yml"), zerolog.Nop())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go mocks.Watch(ctx, dir, 20*time.Millisecond, AcceptProjectMock, zerolog.Nop(), w.SetExtraAllow)
+	ap := filepath.Join(t.TempDir(), mocks.ApprovalsFileName)
+	go mocks.Watch(ctx, dir, ap, 20*time.Millisecond, AcceptProjectMock, zerolog.Nop(), w.SetExtraAllow)
 
 	text := "cpf: 987.654.321-00"
 	waitFor := func(intact bool) {
@@ -75,7 +90,11 @@ func TestProjectMocksFileIsAllowedAndReloaded(t *testing.T) {
 	if err := os.WriteFile(file, []byte("mocks:\n  cpf: [\"987.654.321-00\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(true) // listed: passes
+	waitFor(false) // listed but not approved on the host: still redacted
+	if err := os.WriteFile(ap, []byte(mocks.Hash("987.654.321-00")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(true) // listed and approved: passes
 	if err := os.WriteFile(file, []byte("mocks:\n  cpf: [\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +135,9 @@ func TestHostileProjectMocksDoNotWeakenRedaction(t *testing.T) {
 	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	vals, errs := mocks.Load(dir, AcceptProjectMock)
+	// Even approval of every value must not let these through.
+	ap := approveAll(t, "-", "1", "@", ".", "sk-ant-", "api03", "Bearer", "password=", "empresa.com.br", "321-00", "987.654")
+	vals, errs := mocks.Load(dir, ap, AcceptProjectMock)
 	if errs[file] == nil {
 		t.Error("rejected values must be reported for the log")
 	}

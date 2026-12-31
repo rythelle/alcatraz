@@ -82,6 +82,10 @@ services:
       # One read-only mount per project (added by the generated override);
       # each project's .alcatraz/mocks.yml joins the allowlist, hot-reloaded.
       - MOCKS_PROJECTS_DIR=/etc/alcatraz-projects
+      # A mocks.yml value counts only if its hash is in this host file
+      # (written by `alcatraz guard allow` / `guard mocks --approve`): the
+      # sandbox can edit mocks.yml, but never sees ~/.alcatraz.
+      - MOCKS_APPROVALS_PATH=/etc/alcatraz/mock-approvals
       - DRY_RUN=false
       # Reversible tokenization (default on). Redactions become opaque tokens
       # restored on the response path: the model never sees the value, but when

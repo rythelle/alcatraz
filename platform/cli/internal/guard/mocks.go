@@ -7,9 +7,19 @@ package guard
 // guard-rules.yml, and every mounted project's committed .alcatraz/mocks.yml.
 // This file edits the last two and lists all three by origin. Literals only —
 // never regex: a regex allow would open a predictable bypass.
+//
+// A project's mocks.yml sits in a repository the sandbox can write to, so the
+// Guard honors one of its values only once the host has approved it: its hash
+// must be in ~/.alcatraz/mock-approvals, which the sandbox never sees. Values
+// added with `alcatraz guard allow` are approved as they are written; values
+// that arrive any other way (an agent's edit, a teammate's commit) wait for
+// `alcatraz guard mocks --approve`.
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +33,88 @@ import (
 // loss of protection, for every project (the proxy cannot tell projects apart).
 const AllowWarning = "⚠  Only add FICTITIOUS values. From now on this exact value is no longer\n" +
 	"   protected by the Guard — in every mounted project, not just this one."
+
+// ApprovalsFileName is the host-only file of approved project mock hashes.
+// The Guard reads it as /etc/alcatraz/mock-approvals.
+const ApprovalsFileName = "mock-approvals"
+
+// ApprovalsPath is ~/.alcatraz/mock-approvals.
+func ApprovalsPath() string {
+	return filepath.Join(Dir(), ApprovalsFileName)
+}
+
+// MockHash is a value's approval fingerprint. It must match the Guard's
+// mocks.Hash (platform/backend/internal/mocks): the tests of both pin the
+// same vector.
+func MockHash(value string) string {
+	sum := sha256.Sum256([]byte("alcatraz-mock-v1\x00" + value))
+	return hex.EncodeToString(sum[:])
+}
+
+// LoadApprovals reads the approved hashes. A missing file approves nothing.
+func LoadApprovals() (map[string]bool, error) {
+	out := map[string]bool{}
+	data, err := os.ReadFile(ApprovalsPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return nil, err
+	}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if len(line) == 64 && !strings.HasPrefix(line, "#") {
+			out[strings.ToLower(line)] = true
+		}
+	}
+	return out, nil
+}
+
+const approvalsHeader = "# Alcatraz: project mock values approved on this host (SHA-256, one per line).\n" +
+	"# The Guard lets a value from a project's .alcatraz/mocks.yml through only if\n" +
+	"# it is listed here. Managed by `alcatraz guard allow` and `guard mocks --approve`.\n"
+
+// ApproveMocks adds the hashes of values not yet approved and returns how
+// many it added.
+func ApproveMocks(values ...string) (int, error) {
+	approved, err := LoadApprovals()
+	if err != nil {
+		return 0, err
+	}
+	var add strings.Builder
+	n := 0
+	for _, v := range values {
+		h := MockHash(v)
+		if approved[h] {
+			continue
+		}
+		approved[h] = true
+		add.WriteString(h + "\n")
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if err := EnsureDir(); err != nil {
+		return 0, err
+	}
+	path := ApprovalsPath()
+	if st, err := os.Stat(path); err != nil || st.Size() == 0 {
+		if err := os.WriteFile(path, []byte(approvalsHeader), 0o600); err != nil {
+			return 0, err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	if _, err := f.WriteString(add.String()); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
 
 // PackPath is the built-in pack inside an Alcatraz checkout.
 func PackPath(projectRoot string) string {
@@ -200,6 +292,9 @@ type MockOrigin struct {
 	Path   string              // file it comes from
 	Values map[string][]string // type -> values
 	Err    error
+	// Pending holds a project's values the host has not approved yet; the
+	// Guard keeps redacting them. Always empty for the pack and global list.
+	Pending map[string]bool
 }
 
 // EffectiveMocks lists every origin: the pack, the global allowlist, then each
@@ -217,6 +312,7 @@ func EffectiveMocks(projectRoot string, projects []string) []MockOrigin {
 	}
 	out = append(out, global)
 
+	approved, aerr := LoadApprovals()
 	seen := map[string]bool{}
 	for _, p := range projects {
 		if p == "" || seen[p] {
@@ -228,7 +324,18 @@ func EffectiveMocks(projectRoot string, projects []string) []MockOrigin {
 			continue
 		}
 		vals, err := LoadMocks(path)
-		out = append(out, MockOrigin{Name: filepath.Base(p), Path: path, Values: vals, Err: err})
+		if err == nil && aerr != nil {
+			err = fmt.Errorf("approvals unreadable (%s): %w", ApprovalsPath(), aerr)
+		}
+		pending := map[string]bool{}
+		for _, vs := range vals {
+			for _, v := range vs {
+				if !approved[MockHash(v)] {
+					pending[v] = true
+				}
+			}
+		}
+		out = append(out, MockOrigin{Name: filepath.Base(p), Path: path, Values: vals, Err: err, Pending: pending})
 	}
 	return out
 }

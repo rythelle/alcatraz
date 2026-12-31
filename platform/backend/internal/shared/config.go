@@ -7,13 +7,14 @@ import (
 )
 
 type Config struct {
-	ProxyPort      int
-	LogLevel       string
-	AuditLogPath   string
-	StatsLogPath   string
-	GuardRulesPath string
-	MocksDir       string
-	DryRun         bool
+	ProxyPort          int
+	LogLevel           string
+	AuditLogPath       string
+	StatsLogPath       string
+	GuardRulesPath     string
+	MocksDir           string
+	MocksApprovalsPath string
+	DryRun             bool
 }
 
 func LoadConfig() (*Config, error) {
@@ -31,17 +32,19 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("STATS_LOG_PATH", "/var/log/alcatraz/stats.jsonl")
 	viper.SetDefault("GUARD_RULES_PATH", "/etc/alcatraz/guard-rules.yml")
 	viper.SetDefault("MOCKS_PROJECTS_DIR", "/etc/alcatraz-projects")
+	viper.SetDefault("MOCKS_APPROVALS_PATH", "/etc/alcatraz/mock-approvals")
 	viper.SetDefault("DRY_RUN", false)
 
 	_ = viper.ReadInConfig()
 
 	return &Config{
-		ProxyPort:      viper.GetInt("PROXY_PORT"),
-		LogLevel:       viper.GetString("LOG_LEVEL"),
-		AuditLogPath:   viper.GetString("AUDIT_LOG_PATH"),
-		StatsLogPath:   viper.GetString("STATS_LOG_PATH"),
-		GuardRulesPath: viper.GetString("GUARD_RULES_PATH"),
-		MocksDir:       viper.GetString("MOCKS_PROJECTS_DIR"),
-		DryRun:         viper.GetBool("DRY_RUN"),
+		ProxyPort:          viper.GetInt("PROXY_PORT"),
+		LogLevel:           viper.GetString("LOG_LEVEL"),
+		AuditLogPath:       viper.GetString("AUDIT_LOG_PATH"),
+		StatsLogPath:       viper.GetString("STATS_LOG_PATH"),
+		GuardRulesPath:     viper.GetString("GUARD_RULES_PATH"),
+		MocksDir:           viper.GetString("MOCKS_PROJECTS_DIR"),
+		MocksApprovalsPath: viper.GetString("MOCKS_APPROVALS_PATH"),
+		DryRun:             viper.GetBool("DRY_RUN"),
 	}, nil
 }

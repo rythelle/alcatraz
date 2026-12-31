@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -329,9 +330,19 @@ Only add FICTITIOUS values: the value stops being protected everywhere.`,
 			if err != nil {
 				return err
 			}
+			// The value was typed on the host: approve it here, so the
+			// Guard honors it (it ignores mocks.yml values without approval).
+			approved, err := guard.ApproveMocks(value)
+			if err != nil {
+				return fmt.Errorf("approve %s: %w", guard.ApprovalsPath(), err)
+			}
 			path := guard.ProjectMocksPath(dir)
 			if !added {
-				fmt.Printf("Already listed in %s.\n", path)
+				if approved > 0 {
+					fmt.Printf("Already listed in %s; now approved on this host.\n", path)
+				} else {
+					fmt.Printf("Already listed in %s.\n", path)
+				}
 				return nil
 			}
 			fmt.Printf("✓ Added to %s.\n", path)
@@ -351,12 +362,26 @@ Only add FICTITIOUS values: the value stops being protected everywhere.`,
 }
 
 func guardMocksCmd() *cobra.Command {
-	return &cobra.Command{
+	var approve bool
+	cmd := &cobra.Command{
 		Use:   "mocks",
 		Short: "List the values the Guard always lets through, by origin",
+		Long: `List the values the Guard always lets through, by origin.
+
+A project's .alcatraz/mocks.yml lives in a repository the sandbox can write
+to, so the Guard honors its values only after they are approved on this host
+(~/.alcatraz/mock-approvals, never visible to the sandbox). Values added with
+'guard allow' are approved at once; others (written by an agent, or pulled
+from a teammate's commit) are shown as PENDING and stay redacted until you
+run 'guard mocks --approve' and confirm each one.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projects := append([]string{state.GetWorkspace()}, config.LoadProjectPaths(projectRoot)...)
-			for _, o := range guard.EffectiveMocks(projectRoot, projects) {
+			origins := guard.EffectiveMocks(projectRoot, projects)
+			if approve {
+				return approvePendingMocks(origins, os.Stdin)
+			}
+			pendingTotal := 0
+			for _, o := range origins {
 				fmt.Printf("%s  (%s)\n", o.Name, o.Path)
 				if o.Err != nil {
 					fmt.Printf("  ⚠  %v — its values are NOT allowed until fixed\n\n", o.Err)
@@ -376,14 +401,68 @@ func guardMocksCmd() *cobra.Command {
 						}
 						vals = masked
 					}
+					shown := make([]string, len(vals))
+					for i, v := range vals {
+						shown[i] = v
+						if o.Pending[v] {
+							shown[i] = v + " (PENDING)"
+							pendingTotal++
+						}
+					}
 					// Project mocks.yml files are sandbox-writable: no
 					// escape sequences into the host terminal.
-					fmt.Printf("  %-6s %s\n", t+":", stripControl(strings.Join(vals, ", "), false))
+					fmt.Printf("  %-6s %s\n", t+":", stripControl(strings.Join(shown, ", "), false))
 				}
+				fmt.Println()
+			}
+			if pendingTotal > 0 {
+				fmt.Printf("⚠  %d project value(s) are PENDING: the Guard keeps redacting them until you\n", pendingTotal)
+				fmt.Println("   review and approve them with:  alcatraz guard mocks --approve")
 				fmt.Println()
 			}
 			fmt.Println("Add one:  alcatraz guard allow \"<value>\" --type <type>   (exact literal, fictitious only)")
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&approve, "approve", false, "review each pending project value and approve it on this host")
+	return cmd
+}
+
+// approvePendingMocks asks about each pending project value, one at a time,
+// and approves the ones answered "y". Anything else, EOF included, skips.
+func approvePendingMocks(origins []guard.MockOrigin, in io.Reader) error {
+	rd := bufio.NewReader(in)
+	var yes []string
+	asked := 0
+	for _, o := range origins {
+		for _, t := range guard.SortedTypes(o.Values) {
+			for _, v := range o.Values[t] {
+				if !o.Pending[v] {
+					continue
+				}
+				if asked == 0 {
+					fmt.Println(guard.AllowWarning)
+					fmt.Println("   Approve only values you recognize as fictitious: an agent in the")
+					fmt.Println("   sandbox can write this file, e.g. to copy a real key out of .env.")
+					fmt.Println()
+				}
+				asked++
+				fmt.Printf("%s  %s: %s\n  Approve? [y/N] ", o.Name, t, stripControl(v, false))
+				line, _ := rd.ReadString('\n')
+				if a := strings.ToLower(strings.TrimSpace(line)); a == "y" || a == "yes" || a == "s" || a == "sim" {
+					yes = append(yes, v)
+				}
+			}
+		}
+	}
+	if asked == 0 {
+		fmt.Println("Nothing pending: every project value is already approved.")
+		return nil
+	}
+	n, err := guard.ApproveMocks(yes...)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("\n✓ Approved %d of %d. The Guard picks it up within a few seconds.\n", n, asked)
+	return nil
 }

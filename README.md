@@ -462,6 +462,7 @@ use only those values in mocks, fixtures and tests. Need another one?
 alcatraz guard allow "529.982.247-25" --type cpf   # current project's mocks.yml
 alcatraz guard allow "x@corp.com" --global         # guard-rules.yml
 alcatraz guard mocks                               # effective list, by origin
+alcatraz guard mocks --approve                     # review and approve PENDING project values
 ```
 
 Only add **fictitious** values: once allowed, a value is no longer protected, in every
@@ -476,6 +477,15 @@ key. Fragments (`-`, `@`, `sk-ant-`), context words (`password=`, `Bearer`) and 
 shorter are ignored and logged. Mock values also only pass as a **whole word**: never as
 part of a longer number, address or key. Anything else goes in the global list, which
 only the host can edit.
+
+That shape check alone can't tell a fictitious key from a real one, so project values also
+need **host approval**: the Guard honors a value only if its SHA-256 is listed in
+`~/.alcatraz/mock-approvals`, a host file mounted read-only into the Guard and never into
+the sandbox. `guard allow` approves the value it writes. Anything that lands in
+`mocks.yml` another way (an agent copying a key out of `.env`, a teammate's commit after
+`git pull`) shows as **PENDING** in `guard mocks` and stays redacted until you approve it,
+one value at a time, with `guard mocks --approve`. Sessions may still list a pending value
+to the AI; the Guard just keeps redacting it.
 
 ### What Guard does and doesn't do
 
@@ -608,6 +618,7 @@ alcatraz guard audit                              # what has been redacted
 alcatraz guard allow "<value>" --type cpf         # let one mock literal through (project's mocks.yml)
 alcatraz guard allow "<value>" --global           # …or guard-rules.yml's allowlist
 alcatraz guard mocks                              # every always-allowed value, by origin
+alcatraz guard mocks --approve                    # approve PENDING project values on this host
 ```
 
 **Workspace aliases** let you switch between projects without typing full paths:

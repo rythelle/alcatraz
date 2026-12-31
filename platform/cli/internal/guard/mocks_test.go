@@ -91,3 +91,42 @@ func TestEffectiveMocksOrigins(t *testing.T) {
 		t.Errorf("project origin: %+v", origins[2])
 	}
 }
+
+// Pinned vector shared with the Guard's mocks.Hash test: the two sides are
+// separate modules and must agree on every byte.
+func TestMockHashMatchesGuard(t *testing.T) {
+	if got := MockHash("qa@acme.test"); got != "a246acd440021a024826572961fff028ed38f820af50c90b53d2923c2c6a99aa" {
+		t.Errorf("MockHash drifted from the Guard's mocks.Hash: %s", got)
+	}
+}
+
+func TestApproveMocksAndPending(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := filepath.Join("..", "..", "..", "..")
+	proj := t.TempDir()
+	AddProjectMock(proj, "email", "qa@acme.test")
+	AddProjectMock(proj, "email", "dev@acme.test")
+
+	o := EffectiveMocks(root, []string{proj})[2]
+	if !o.Pending["qa@acme.test"] || !o.Pending["dev@acme.test"] {
+		t.Fatalf("unapproved values must be pending: %+v", o.Pending)
+	}
+	if n, err := ApproveMocks("qa@acme.test", "qa@acme.test"); err != nil || n != 1 {
+		t.Fatalf("ApproveMocks = %d, %v; want 1 new", n, err)
+	}
+	if n, _ := ApproveMocks("qa@acme.test"); n != 0 {
+		t.Error("approving twice must add nothing")
+	}
+	o = EffectiveMocks(root, []string{proj})[2]
+	if o.Pending["qa@acme.test"] || !o.Pending["dev@acme.test"] {
+		t.Errorf("only the approved value leaves pending: %+v", o.Pending)
+	}
+	st, err := os.Stat(ApprovalsPath())
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("approvals file must exist with mode 0600: %v %v", st, err)
+	}
+	data, _ := os.ReadFile(ApprovalsPath())
+	if strings.Contains(string(data), "qa@acme.test") {
+		t.Error("the approvals file must hold hashes, not values")
+	}
+}

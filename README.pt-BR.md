@@ -465,6 +465,7 @@ esses valores em mocks, fixtures e testes. Precisa de outro?
 alcatraz guard allow "529.982.247-25" --type cpf   # mocks.yml do projeto atual
 alcatraz guard allow "x@corp.com" --global         # guard-rules.yml
 alcatraz guard mocks                               # lista efetiva, por origem
+alcatraz guard mocks --approve                     # revisa e aprova valores PENDENTES dos projetos
 ```
 
 Adicione só valores **fictícios**: depois de liberado, o valor deixa de ser protegido em
@@ -479,6 +480,15 @@ CPF, CNPJ, e-mail, telefone ou chave completos. Pedaços (`-`, `@`, `sk-ant-`), 
 contexto (`password=`, `Bearer`) e valores curtos são ignorados e registrados no log. Os
 valores de mock também só passam como **palavra inteira**, nunca como parte de um número,
 endereço ou chave maior. Qualquer outro valor vai na lista global, que só o host edita.
+
+Essa checagem de formato não distingue uma chave fictícia de uma real, então os valores
+de projeto também precisam de **aprovação no host**: o Guard só aceita um valor se o
+SHA-256 dele estiver em `~/.alcatraz/mock-approvals`, um arquivo do host montado só leitura
+no Guard e nunca no sandbox. O `guard allow` aprova o valor que grava. O que chegar ao
+`mocks.yml` por outro caminho (um agente copiando uma chave do `.env`, o commit de um
+colega depois de um `git pull`) aparece como **PENDING** no `guard mocks` e continua
+redigido até você aprovar, um valor por vez, com `guard mocks --approve`. As sessões ainda
+podem listar um valor pendente para a IA; o Guard só continua redigindo.
 
 ### O que o Guard faz e o que não faz
 
@@ -612,6 +622,7 @@ alcatraz guard audit                              # o que foi redigido
 alcatraz guard allow "<valor>" --type cpf         # deixa passar um literal de mock (mocks.yml do projeto)
 alcatraz guard allow "<valor>" --global           # …ou na allowlist do guard-rules.yml
 alcatraz guard mocks                              # todos os valores sempre liberados, por origem
+alcatraz guard mocks --approve                    # aprova neste host os valores PENDENTES dos projetos
 ```
 
 **Aliases de workspace** deixam você trocar de projeto sem digitar caminhos inteiros:

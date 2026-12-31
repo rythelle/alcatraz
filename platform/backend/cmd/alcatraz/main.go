@@ -51,15 +51,16 @@ func main() {
 
 	// MITM proxy + Guard sanitizer
 	proxyInstance, err := proxy.NewProxy(proxy.ProxyConfig{
-		Port:         cfg.ProxyPort,
-		Upstream:     "lighthouse:3128",
-		CertDir:      "/shared-certs",
-		KeyDir:       "/ca-private",
-		AuditLogPath: cfg.AuditLogPath,
-		StatsLogPath: cfg.StatsLogPath,
-		RulesPath:    cfg.GuardRulesPath,
-		MocksDir:     cfg.MocksDir,
-		DryRun:       cfg.DryRun,
+		Port:          cfg.ProxyPort,
+		Upstream:      "lighthouse:3128",
+		CertDir:       "/shared-certs",
+		KeyDir:        "/ca-private",
+		AuditLogPath:  cfg.AuditLogPath,
+		StatsLogPath:  cfg.StatsLogPath,
+		RulesPath:     cfg.GuardRulesPath,
+		MocksDir:      cfg.MocksDir,
+		ApprovalsPath: cfg.MocksApprovalsPath,
+		DryRun:        cfg.DryRun,
 	}, log)
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to create proxy")
@@ -90,7 +91,7 @@ func runCheck(cfg *shared.Config) int {
 		return 1
 	}
 	// Same allowlist as live traffic: rules file + mock pack + projects' mocks.yml.
-	mockVals, _ := mocks.Load(cfg.MocksDir, proxy.AcceptProjectMock)
+	mockVals, _ := mocks.Load(cfg.MocksDir, cfg.MocksApprovalsPath, proxy.AcceptProjectMock)
 	result := proxy.SanitizeJSONWithRules(string(input), rules.WithExtraAllow(rs, mockVals), false)
 	fmt.Print(result.Output)
 	return 0
