@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
 	"github.com/alcatraz/alcatraz/cli/internal/config"
 	"github.com/alcatraz/alcatraz/cli/internal/docker"
 	"github.com/alcatraz/alcatraz/cli/internal/guard"
 	"github.com/alcatraz/alcatraz/cli/internal/modules"
+	"github.com/alcatraz/alcatraz/cli/internal/sessions"
 	"github.com/alcatraz/alcatraz/cli/internal/workspace"
 	"github.com/alcatraz/alcatraz/cli/pkg/tui"
 	tea "github.com/charmbracelet/bubbletea"
@@ -660,27 +662,27 @@ func statsCmd() *cobra.Command {
 	}
 }
 
-// The checkpoint logic lives in alcatraz.sh (pure host-side git); the CLI
-// delegates to it the same way test-guard/test-security delegate to their
-// scripts.
-func shellPassthrough(use, short, action string, maxArgs int) *cobra.Command {
+func sessionsCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   use,
-		Short: short,
-		Args:  cobra.MaximumNArgs(maxArgs),
+		Use:          "sessions",
+		Short:        "List resumable AI sessions per model (claude --continue etc.)",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c := exec.Command("bash", append([]string{filepath.Join(projectRoot, "alcatraz.sh"), action}, args...)...)
-			c.Dir = projectRoot
-			c.Stdout = os.Stdout
-			c.Stderr = os.Stderr
-			return c.Run()
+			if !compose.IsRunning("alcatraz") {
+				fmt.Println("[WARN] Container is not running, starting...")
+				if err := startWithWorkspace(state.GetWorkspace()); err != nil {
+					return err
+				}
+			}
+			items, err := sessions.Fetch(compose)
+			if err != nil {
+				return err
+			}
+			sessions.Render(os.Stdout, items, time.Local)
+			return nil
 		},
 	}
-}
-
-func sessionsCmd() *cobra.Command {
-	return shellPassthrough("sessions",
-		"List resumable AI sessions per model (claude --continue etc.)", "sessions", 0)
 }
 
 func checkpointCmd() *cobra.Command {

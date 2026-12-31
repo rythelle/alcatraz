@@ -18,6 +18,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,6 +55,8 @@ func cmdSessions(args []string) error {
 	}
 	tasks := loadSessionTasks(v)
 	rows := append(claudeSessions(*home, tasks), codexSessions(*home, tasks)...)
+	rows = append(rows, geminiSessions(*home)...)
+	rows = append(rows, opencodeSessions(*home)...)
 	return writeSessionRows(os.Stdout, rows)
 }
 
@@ -341,4 +344,58 @@ func scanCodex(path string) codexInfo {
 		}
 	}
 	return info
+}
+
+// geminiSessions lists Gemini CLI's saved chats (/chat save <tag>), one row
+// per checkpoint-<tag>.json under ~/.gemini/tmp. Only regular files count (a
+// symlink there could point anywhere), and a tag with a control character is
+// dropped: it would split the TSV row.
+func geminiSessions(home string) []sessionRow {
+	var rows []sessionRow
+	_ = filepath.WalkDir(filepath.Join(home, ".gemini", "tmp"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasPrefix(name, "checkpoint-") || !strings.HasSuffix(name, ".json") {
+			return nil
+		}
+		tag := strings.TrimSuffix(strings.TrimPrefix(name, "checkpoint-"), ".json")
+		if tag == "" || strings.ContainsFunc(tag, unicode.IsControl) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		rows = append(rows, sessionRow{
+			Tool: "Gemini", ID: tag, Epoch: info.ModTime().Unix(),
+			Label: "tag: " + tag, Resume: "gemini",
+		})
+		return nil
+	})
+	return rows
+}
+
+// opencodeSessions summarizes opencode's session files (ses_*) as one row that
+// resumes the latest.
+func opencodeSessions(home string) []sessionRow {
+	n, last := 0, int64(0)
+	_ = filepath.WalkDir(filepath.Join(home, ".local", "state", "opencode"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || !strings.HasPrefix(d.Name(), "ses_") {
+			return nil
+		}
+		n++
+		if info, err := d.Info(); err == nil && info.ModTime().Unix() > last {
+			last = info.ModTime().Unix()
+		}
+		return nil
+	})
+	if n == 0 {
+		return nil
+	}
+	return []sessionRow{{
+		Tool: "opencode", Epoch: last,
+		Label: fmt.Sprintf("%d session(s) — latest", n), Resume: "opencode --continue",
+	}}
 }

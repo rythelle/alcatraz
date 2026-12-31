@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -146,5 +147,49 @@ func TestCleanStripsTerminalControls(t *testing.T) {
 	}
 	if got != "a ]0;pwned b c d" {
 		t.Fatalf("clean = %q", got)
+	}
+}
+
+func TestGeminiAndOpencodeRows(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".gemini", "tmp", "abc", "checkpoint-release-notes.json"), "{}")
+	writeFile(t, filepath.Join(home, ".gemini", "tmp", "checkpoint-top.json"), "{}")
+	writeFile(t, filepath.Join(home, ".gemini", "tmp", "notes.txt"), "x")
+	writeFile(t, filepath.Join(home, ".gemini", "tmp", "checkpoint-bad\nname.json"), "{}") // hostile
+	if err := os.Symlink("/etc/passwd", filepath.Join(home, ".gemini", "tmp", "checkpoint-link.json")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".local", "state", "opencode", "ses_1"), "x")
+	writeFile(t, filepath.Join(home, ".local", "state", "opencode", "sub", "ses_2"), "x")
+	writeFile(t, filepath.Join(home, ".local", "state", "opencode", "other"), "x")
+
+	g := geminiSessions(home)
+	tags := map[string]bool{}
+	for _, r := range g {
+		tags[r.ID] = true
+		if r.Tool != "Gemini" || r.Resume != "gemini" || r.Label != "tag: "+r.ID {
+			t.Errorf("bad Gemini row: %+v", r)
+		}
+	}
+	if len(g) != 2 || !tags["release-notes"] || !tags["top"] {
+		t.Errorf("Gemini rows = %+v, want release-notes and top only (no hostile name, no symlink)", g)
+	}
+
+	o := opencodeSessions(home)
+	if len(o) != 1 || o[0].Tool != "opencode" || o[0].Label != "2 session(s) — latest" || o[0].Resume != "opencode --continue" {
+		t.Errorf("opencode rows = %+v", o)
+	}
+	if got := opencodeSessions(t.TempDir()); len(got) != 0 {
+		t.Errorf("no opencode state, yet %+v", got)
+	}
+
+	var buf bytes.Buffer
+	if err := writeSessionRows(&buf, append(g, o...)); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {
+		if n := strings.Count(line, "\t"); n != 6 {
+			t.Errorf("row has %d tabs, want 6: %q", n, line)
+		}
 	}
 }

@@ -2,15 +2,13 @@ package tui
 
 import (
 	"fmt"
-	"os/exec"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
 	"github.com/alcatraz/alcatraz/cli/internal/config"
+	"github.com/alcatraz/alcatraz/cli/internal/sessions"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -25,43 +23,11 @@ import (
 // resumed by id); Gemini and opencode expose only "continue latest / native
 // picker", so they show a single row.
 
-// SessionItem is one resumable session parsed from `alcatraz.sh sessions-data`.
-type SessionItem struct {
-	Tool   string // Claude / Codex / Gemini / opencode
-	ID     string // session id or tag ("" when the tool has no stable id)
-	Cwd    string // project path the session belongs to ("" when unknown)
-	Epoch  int64  // last-modified time, for sorting/display
-	Label  string // human summary (project name, tag, or "N session(s)")
-	Resume string // exact command to run in the container to resume it
-	Title  string // what the session is about (manual title > Mega Brain task > summary > first prompt > project)
-}
+// SessionItem is one resumable session, as listed by the sandbox helper.
+type SessionItem = sessions.Session
 
-// parseSessionsTSV turns the tab-separated container output into sorted items,
-// skipping any non-TSV noise (log/stderr lines mixed in).
-func parseSessionsTSV(out string) []SessionItem {
-	var items []SessionItem
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
-		if len(f) < 6 || f[0] == "" || f[5] == "" {
-			continue
-		}
-		ep, _ := strconv.ParseInt(strings.TrimSpace(f[3]), 10, 64)
-		it := SessionItem{
-			Tool: f[0], ID: f[1], Cwd: f[2], Epoch: ep, Label: f[4], Resume: f[5],
-		}
-		// The 7th column is optional: older containers (and the Gemini/opencode
-		// rows) don't have one, and fall back to the label.
-		if len(f) > 6 {
-			it.Title = strings.TrimSpace(f[6])
-		}
-		if it.Title == "" {
-			it.Title = it.Label
-		}
-		items = append(items, it)
-	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Epoch > items[j].Epoch })
-	return items
-}
+// parseSessionsTSV is sessions.Parse, kept as the name the screen tests use.
+func parseSessionsTSV(out string) []SessionItem { return sessions.Parse(out) }
 
 func (a *App) loadSessions() tea.Cmd {
 	a.Screen = ScreenSessions
@@ -69,12 +35,10 @@ func (a *App) loadSessions() tea.Cmd {
 	a.OutputText = ""
 	a.Loading = true
 	a.LoadingText = "Loading sessions..."
-	root := a.ProjectRoot
+	compose := a.Compose
 	return func() tea.Msg {
-		cmd := exec.Command("bash", filepath.Join(root, "alcatraz.sh"), "sessions-data")
-		cmd.Dir = root
-		out, _ := cmd.CombinedOutput()
-		return SessionsLoadedMsg{Items: parseSessionsTSV(string(out))}
+		items, _ := sessions.Fetch(compose)
+		return SessionsLoadedMsg{Items: items}
 	}
 }
 
