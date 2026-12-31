@@ -48,7 +48,10 @@ snapshots every mounted project automatically. On a graceful stop it traps `SIGT
 and runs `mega-brain pause-all` before exiting, and it also autosaves on a timer
 (`MEGABRAIN_AUTOSAVE_SECS`, 300 seconds by default), so even a sudden `docker kill` or
 an OOM loses at most that window. A `PreCompact` hook in Claude Code adds a third
-checkpoint right before a long conversation gets compacted.
+checkpoint right before a long conversation gets compacted. Automatic snapshots never
+replace a handoff you wrote: the timer only marks the active task `PAUSED`, and a stop
+or restart only writes `last-session.md` when there is no handoff in it. With the module
+off, the supervisor writes nothing.
 
 **Dynamic per-project context.** In a shell, the current project's context loads by
 itself the first time you enter its `/workspace/projects/<name>` directory, and again

@@ -71,6 +71,14 @@ detect_project() {
     resolve_workspace_name
 }
 
+# 0 = the Mega Brain module is on (same spellings the hooks accept).
+mb_enabled() {
+    case "${ALCATRAZ_MOD_MEGABRAIN:-on}" in
+        off|0|false|no|disabled|OFF|FALSE|NO) return 1 ;;
+    esac
+    return 0
+}
+
 get_context_path() {
     local project="${1:-$(detect_project)}"
     if [ -n "$GROUP_PREFIX" ] && [ -n "$GROUP_DIR" ] && [[ "$project" == "$GROUP_PREFIX"* ]]; then
@@ -749,8 +757,17 @@ cmd_precompact() {
 # unlike `handoff`, it records an explicit PAUSED state and what was in progress.
 # Writes Context/last-session.md (auto-injected at the next SessionStart), so the
 # next session picks up exactly where this one stopped.
+#
+# Automatic pauses (summary starting with "auto:", from pause-all) never
+# replace a handoff someone wrote: last-session.md is only written when it is
+# missing or is itself an automatic pause. The periodic autosave goes further
+# and only stamps the task PAUSED (once), with no note or timeline entry, so
+# it neither buries the real handoff nor grows the files every few minutes.
 cmd_pause() {
     local summary="${1:-}"
+    local auto=0 periodic=0
+    case "$summary" in auto:*) auto=1 ;; esac
+    [ "$summary" = "auto: periodic autosave" ] && periodic=1
     local project path
     project=$(detect_project)
     path=$(get_context_path "$project")
@@ -764,6 +781,13 @@ cmd_pause() {
         task_file="$path/Tasks/active/$task_slug.md"
     fi
 
+    if [ "$periodic" -eq 1 ]; then
+        if [ -n "$task_file" ] && [ -f "$task_file" ] && ! grep -q '^\*\*Status:\*\* PAUSED' "$task_file"; then
+            sed -i "s/\*\*Status:\*\* .*/\*\*Status:\*\* PAUSED ($DATE)/" "$task_file"
+        fi
+        return 0
+    fi
+
     # Stamp the active task as paused and record the in-progress note in it.
     if [ -n "$task_file" ] && [ -f "$task_file" ]; then
         sed -i "s/\*\*Status:\*\* .*/\*\*Status:\*\* PAUSED ($DATE)/" "$task_file"
@@ -774,8 +798,19 @@ cmd_pause() {
         } >> "$task_file"
     fi
 
+    local last="$path/Context/last-session.md"
+    if [ "$auto" -eq 1 ] && [ -f "$last" ] && ! head -n1 "$last" | grep -q '(auto)$'; then
+        printf '\n## %s - paused%s\n%s\n' "$DATE" "${task_name:+: $task_name}" "$summary" >> "$path/Logs/timeline.md"
+        echo "Paused. Kept the existing Context/last-session.md (written by a handoff)."
+        return 0
+    fi
+
     {
-        echo "# Paused session - $DATE"
+        if [ "$auto" -eq 1 ]; then
+            echo "# Paused session - $DATE (auto)"
+        else
+            echo "# Paused session - $DATE"
+        fi
         echo ""
         echo "**Status:** PAUSED - resume with \`mega-brain resume\`"
         [ -n "$task_name" ] && echo "**Task in progress:** $task_name ([[Tasks/active/$task_slug]])"
@@ -833,6 +868,10 @@ cmd_resume() {
 # (/workspace/projects/<name>); falls back to the current project otherwise.
 cmd_pause_all() {
     local summary="${1:-auto: container restart}"
+    if ! mb_enabled; then
+        echo "Mega Brain is off - nothing to pause."
+        return 0
+    fi
     local d found=0
     for d in /workspace/projects/*/; do
         [ -d "$d" ] || continue
@@ -892,12 +931,17 @@ cmd_hook_session_end() {
 cmd_supervise() {
     local interval="${MEGABRAIN_AUTOSAVE_SECS:-300}"
     case "$interval" in ''|*[!0-9]*) interval=0 ;; esac
+    # Module off: stay PID 1 but write nothing (pause-all would create vault
+    # folders for every mounted project).
+    mb_enabled || interval=0
 
     _mb_bg=""
     _mb_on_stop() {
         trap - TERM INT
         [ -n "${_mb_bg:-}" ] && kill "$_mb_bg" 2>/dev/null || true
-        cmd_pause_all "auto: container stop" >/dev/null 2>&1 || true
+        if mb_enabled; then
+            cmd_pause_all "auto: container stop" >/dev/null 2>&1 || true
+        fi
         exit 0
     }
     trap _mb_on_stop TERM INT

@@ -285,6 +285,7 @@ services:
       # Mega Brain optional prefix grouping (set both to enable)
       - MEGABRAIN_GROUP_PREFIX=${MEGABRAIN_GROUP_PREFIX:-}
       - MEGABRAIN_GROUP_DIR=${MEGABRAIN_GROUP_DIR:-}
+      - MEGABRAIN_AUTOSAVE_SECS=${MEGABRAIN_AUTOSAVE_SECS:-300}
       # Real project name from the host workspace path (fixes /workspace basename issue)
       - ALCATRAZ_PROJECT_NAME=${ALCATRAZ_PROJECT_NAME:-}
 

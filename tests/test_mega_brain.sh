@@ -442,6 +442,40 @@ assert_eq "relinking the same pair is a no-op" "$(wc -l < "$_lk" | tr -d ' ')" "
 assert_file_not_contains "no active task -> nothing recorded" "$_lk" "sess-456"
 detect_project() { echo "testproject"; }
 
+# --- Suite: automatic pauses keep the handoff ---
+suite "pause-all / autosave keep a real handoff"
+detect_project() { echo "proj-autosave"; }
+( cmd_task "refactor auth" >/dev/null 2>&1 )
+( cmd_handoff "refactored auth; next: migration" >/dev/null 2>&1 )
+_ap="$TMPDIR_BRAIN/proj-autosave"
+_task="$_ap/Tasks/active/refactor-auth.md"
+( cmd_pause "auto: periodic autosave" >/dev/null 2>&1 )
+assert_file_contains "periodic autosave keeps the handoff" "$_ap/Context/last-session.md" "next: migration"
+assert_file_contains "periodic autosave stamps the task" "$_task" "PAUSED"
+_lines_before=$(wc -l < "$_task")
+( cmd_pause "auto: periodic autosave" >/dev/null 2>&1 )
+( cmd_pause "auto: periodic autosave" >/dev/null 2>&1 )
+assert_eq "repeated autosaves don't grow the task file" "$(wc -l < "$_task")" "$_lines_before"
+assert_file_not_contains "autosave adds no timeline noise" "$_ap/Logs/timeline.md" "periodic autosave"
+( cmd_pause "auto: container stop" >/dev/null 2>&1 )
+assert_file_contains "container stop keeps the handoff" "$_ap/Context/last-session.md" "next: migration"
+assert_file_contains "container stop is in the timeline" "$_ap/Logs/timeline.md" "auto: container stop"
+( cmd_pause "stopping for lunch, half of the tests pass" >/dev/null 2>&1 )
+assert_file_contains "a manual pause still writes last-session" "$_ap/Context/last-session.md" "stopping for lunch"
+rm -f "$_ap/Context/last-session.md"
+( cmd_pause "auto: container stop" >/dev/null 2>&1 )
+assert_file_contains "auto pause writes last-session when none exists" "$_ap/Context/last-session.md" "(auto)"
+( cmd_pause "auto: container restart" >/dev/null 2>&1 )
+assert_file_contains "an auto pause may replace an auto pause" "$_ap/Context/last-session.md" "container restart"
+detect_project() { echo "testproject"; }
+
+suite "pause-all with the module off"
+detect_project() { echo "proj-module-off"; }
+_off_out="$(ALCATRAZ_MOD_MEGABRAIN=off cmd_pause_all "auto: x" 2>&1)"
+assert_contains "pause-all says the module is off" "$_off_out" "Mega Brain is off"
+assert_eq "pause-all created no vault folder" "$([ -e "$TMPDIR_BRAIN/proj-module-off" ] && echo yes || echo no)" "no"
+detect_project() { echo "testproject"; }
+
 # --- Result ---
 echo ""
 echo "========================================"

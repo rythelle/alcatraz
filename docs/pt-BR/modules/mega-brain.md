@@ -53,7 +53,10 @@ Mega Brain que salva automaticamente todos os projetos montados. No encerramento
 ele captura o `SIGTERM` e roda `mega-brain pause-all` antes de sair, e também salva por
 timer (`MEGABRAIN_AUTOSAVE_SECS`, padrão de 300 segundos), então até um `docker kill`
 repentino ou um OOM perde no máximo essa janela. Um hook `PreCompact` do Claude Code
-acrescenta um terceiro checkpoint logo antes de uma conversa longa ser compactada.
+acrescenta um terceiro checkpoint logo antes de uma conversa longa ser compactada. Os
+snapshots automáticos nunca substituem um handoff que você escreveu: o timer só marca a
+tarefa ativa como `PAUSED`, e uma parada ou reinício só grava o `last-session.md` quando
+não há handoff nele. Com o módulo desligado, o supervisor não grava nada.
 
 **Contexto dinâmico por projeto.** Em um shell, o contexto do projeto atual carrega
 sozinho na primeira vez que você entra no diretório `/workspace/projects/<nome>`, e de
