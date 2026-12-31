@@ -162,6 +162,15 @@ func TestLeftoverRemovedFromProcessEnv(t *testing.T) {
 	}
 }
 
+// A commented-out line is not a setting: nothing to warn about.
+func TestLeftoverRemovedIgnoresCommentedOutLine(t *testing.T) {
+	unsetEnv(t, "ALCATRAZ_MOD_SHAKEDOWN", "ALCATRAZ_MOD_ROUTING")
+	dir := writeEnv(t, "#ALCATRAZ_MOD_ROUTING=on\n# ALCATRAZ_MOD_SHAKEDOWN=on\n")
+	if got := LeftoverRemoved(dir); len(got) != 0 {
+		t.Errorf("LeftoverRemoved = %v, want none for commented-out lines", got)
+	}
+}
+
 func TestLeftoverRemovedNoneWhenClean(t *testing.T) {
 	unsetEnv(t, "ALCATRAZ_MOD_SHAKEDOWN", "ALCATRAZ_MOD_ROUTING")
 	dir := writeEnv(t, "ALCATRAZ_MOD_SPAWN=on\n")

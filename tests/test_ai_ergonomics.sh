@@ -27,7 +27,7 @@ fi
 
 # run_init [VAR=value…] — docker-init/alcatraz-init.sh against the throwaway $H.
 run_init() {
-    env -i PATH="$PATH" ALCATRAZ_HOME="$H"\
+    env -i PATH="$PATH" ALCATRAZ_HOME="$H" \
         GIT_CONFIG_NOSYSTEM=1 "$@" bash "$ROOT/docker-init/alcatraz-init.sh" >/dev/null 2>&1
 }
 
@@ -148,6 +148,8 @@ LEFTOVER_PATHS=(docker-compose.go.yml .env.example docker-init mega-brain tools 
 leftovers() {   # <extended regex> -> matching lines, if any
     (cd "$ROOT" && grep -rnIiE "$1" "${LEFTOVER_PATHS[@]}" --exclude='*_test.go' 2>/dev/null)
 }
+check "every leftover-scan path exists (a rename must not silence the scan)" \
+    '[ -z "$(for p in "${LEFTOVER_PATHS[@]}"; do [ -e "$ROOT/$p" ] || echo "$p"; done)" ]'
 check "no routing leftovers" \
     '[ -z "$(leftovers "ALCATRAZ_MOD_ROUTING|ALCATRAZ_ROUTING_|/etc/alcatraz-routing|model routing|routing tiers")" ]'
 check "no shakedown/slim leftovers" '[ -z "$(leftovers "shakedown|\bslim\b")" ]'
