@@ -282,22 +282,22 @@ assert_eq "no vars -> empty array" "${#args_empty[@]}" "0"
 ANTHROPIC_API_KEY="sk-test-123"
 declare -a args_one=()
 collect_api_env_args args_one
-assert_contains "ANTHROPIC included" "${args_one[*]}" "ANTHROPIC_API_KEY=sk-test-123"
-assert_contains "-e flag present"    "${args_one[*]}" "-e"
+assert_eq "ANTHROPIC passed by name" "${args_one[*]}" "-e ANTHROPIC_API_KEY"
+assert_eq "the value is not in argv" "$(printf '%s\n' "${args_one[@]}" | grep -c 'sk-test-123')" "0"
+assert_eq "the variable is exported for docker" "$(bash -c 'echo "$ANTHROPIC_API_KEY"')" "sk-test-123"
 unset ANTHROPIC_API_KEY
 
 ANTHROPIC_API_KEY="sk-a"
 OPENAI_API_KEY="sk-b"
 declare -a args_multi=()
 collect_api_env_args args_multi
-assert_contains "multiple: anthropic" "${args_multi[*]}" "ANTHROPIC_API_KEY=sk-a"
-assert_contains "multiple: openai"    "${args_multi[*]}" "OPENAI_API_KEY=sk-b"
+assert_eq "multiple: both by name" "${args_multi[*]}" "-e ANTHROPIC_API_KEY -e OPENAI_API_KEY"
 unset ANTHROPIC_API_KEY OPENAI_API_KEY
 
 GOOGLE_API_KEY="gk-xyz"
 declare -a args_google=()
 collect_api_env_args args_google
-assert_contains "google included" "${args_google[*]}" "GOOGLE_API_KEY=gk-xyz"
+assert_eq "google by name" "${args_google[*]}" "-e GOOGLE_API_KEY"
 unset GOOGLE_API_KEY
 
 # --- Suite 10: log functions ---
