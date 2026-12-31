@@ -1,6 +1,6 @@
 # Customization
 
-## Customization
+## Resources and extra tools
 
 **Increase resources** by editing `docker-compose.go.yml`:
 

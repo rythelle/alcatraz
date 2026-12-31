@@ -18,13 +18,13 @@ A sandbox **não tem rota para a internet**. Ela vive numa rede Docker `internal
 
 ## Domínios permitidos
 
-`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `openai.com`, `chatgpt.com`, `statsigapi.net`, `opencode.ai`, `models.dev` e, do Google, só os hosts do Gemini (`generativelanguage`, `cloudcode-pa`, `oauth2`, `www` e `aiplatform`, mais os regionais `*-aiplatform`, todos sob `googleapis.com`)
+`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `docs.aws.amazon.com`, `awscli.amazonaws.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `openai.com`, `chatgpt.com`, `oaiusercontent.com`, `statsigapi.net`, `opencode.ai`, `models.dev` e, do Google, só os hosts do Gemini (`generativelanguage`, `cloudcode-pa`, `oauth2`, `www` e `aiplatform`, mais os regionais `*-aiplatform`, todos sob `googleapis.com`)
 
 `storage.googleapis.com` e `sentry.io` ficam de fora de propósito: qualquer um cria um bucket ou um projeto no Sentry, então qualquer um dos dois serviria de caixa de coleta para dados roubados. Túneis HTTPS só são permitidos para a porta 443.
 
 Mais o `ALCATRAZ_GITLAB_HOST`, mas só enquanto `ALCATRAZ_GIT_TOKEN_GITLAB` estiver definido (veja [Identidade git e tokens de repositório](configuration.md#identidade-git-e-tokens-de-repositório)).
 
-O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS-over-HTTPS, para impedir que ferramentas resolvam DNS por fora, além dos métodos `PUT`, `DELETE` e `PATCH` em requisições HTTP puras. Para adicionar um domínio, edite o `squid.d/00-base.conf` e refaça a imagem com `alcatraz build`, pois a lista fica embutida na imagem do Lighthouse (a Fase 4 reescreve esta página).
+O Lighthouse (Squid) também bloqueia explicitamente endpoints conhecidos de DNS-over-HTTPS, para impedir que ferramentas resolvam DNS por fora, além dos métodos `PUT`, `DELETE` e `PATCH` em requisições HTTP puras. Para adicionar um domínio, edite o `squid.d/00-base.conf` e refaça a imagem com `alcatraz build`, pois a lista fica embutida na imagem do Lighthouse.
 
 ## Camadas de segurança
 

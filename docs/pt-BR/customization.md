@@ -1,6 +1,6 @@
 # Personalização
 
-## Personalização
+## Recursos e ferramentas extras
 
 **Aumentar recursos** editando o `docker-compose.go.yml`:
 

@@ -53,7 +53,13 @@ Turn modules on and off from the TUI **Modules** screen, with `alcatraz modules 
 
 ## Install
 
-You need Docker 20.10+ with the Compose V2 plugin (not the old standalone `docker-compose`). Then:
+You need Docker 20.10+ with the Compose V2 plugin (not the old standalone `docker-compose`, which fails on Docker Engine 25+).
+
+- **Linux:** `sudo apt-get install -y docker.io docker-compose-plugin`, then `sudo usermod -aG docker $USER && newgrp docker`.
+- **macOS:** `brew install docker docker-compose`, or Docker Desktop.
+- **Windows:** use WSL2 with Docker Desktop and run everything from the WSL shell.
+
+Then:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rythelle/alcatraz/main/install.sh | bash

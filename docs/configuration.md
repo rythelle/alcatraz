@@ -84,7 +84,7 @@ the mock values Guard lets through (always), a "say why, and what you rejected" 
 non-trivial decisions (always), plus the Mega Brain memory rule when
 that module is on.
 
-## Configuration (`.env`)
+## The `.env` file
 
 Copy `.env.example` to `.env` and adjust it. Docker Compose reads `.env` automatically at startup.
 

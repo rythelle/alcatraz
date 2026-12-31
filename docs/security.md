@@ -18,13 +18,13 @@ The sandbox has **no route to the internet**. It lives on an `internal: true` Do
 
 ## Allowed domains
 
-`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `openai.com`, `chatgpt.com`, `statsigapi.net`, `opencode.ai`, `models.dev`, and from Google only the Gemini hosts (`generativelanguage`, `cloudcode-pa`, `oauth2`, `www` and `aiplatform`, plus regional `*-aiplatform`, all under `googleapis.com`)
+`github.com`, `githubusercontent.com`, `npmjs.com`, `npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`, `docs.aws.amazon.com`, `awscli.amazonaws.com`, `claude.ai`, `claude.com`, `claudecode.com`, `claudeusercontent.com`, `anthropic.com`, `openai.com`, `chatgpt.com`, `oaiusercontent.com`, `statsigapi.net`, `opencode.ai`, `models.dev`, and from Google only the Gemini hosts (`generativelanguage`, `cloudcode-pa`, `oauth2`, `www` and `aiplatform`, plus regional `*-aiplatform`, all under `googleapis.com`)
 
 `storage.googleapis.com` and `sentry.io` are deliberately left out: anyone can create a bucket or a Sentry project, so either would be a drop box for stolen data. HTTPS tunnels are allowed to port 443 only.
 
 Plus `ALCATRAZ_GITLAB_HOST`, but only while `ALCATRAZ_GIT_TOKEN_GITLAB` is set (see [Git identity and repo tokens](configuration.md#git-identity-and-repo-tokens)).
 
-Lighthouse (Squid) also explicitly blocks known DNS-over-HTTPS endpoints, to stop tools from resolving DNS out-of-band, along with the `PUT`, `DELETE` and `PATCH` methods on plain-HTTP requests. To add a domain, edit `squid.d/00-base.conf` and rebuild with `alcatraz build`, since the allowlist is baked into the Lighthouse image (Phase 4 rewrites this page).
+Lighthouse (Squid) also explicitly blocks known DNS-over-HTTPS endpoints, to stop tools from resolving DNS out-of-band, along with the `PUT`, `DELETE` and `PATCH` methods on plain-HTTP requests. To add a domain, edit `squid.d/00-base.conf` and rebuild with `alcatraz build`, since the allowlist is baked into the Lighthouse image.
 
 ## Security layers
 

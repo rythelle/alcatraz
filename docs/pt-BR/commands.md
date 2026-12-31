@@ -75,11 +75,14 @@ alcatraz checkpoints              # [módulo] Lista os checkpoints do workspace
 alcatraz rollback [N|HASH]        # [módulo] Restaura os arquivos do workspace para um checkpoint
 alcatraz resources                # Estatísticas de recursos do Docker ao vivo
 alcatraz guard ...                # Gerencia as regras do Guard (add/list/mode/test/status/audit/allow/mocks)
+alcatraz build                    # Constrói as imagens localmente (após editar squid.d/ ou os Dockerfiles)
+alcatraz version                  # Mostra a versão da CLI
+alcatraz completion SHELL         # Script de completion (bash, zsh, fish, powershell)
 alcatraz test-guard               # Roda os testes do sanitizador do Guard
 alcatraz test-security            # Roda a suíte completa de isolamento de segurança
 ```
 
-Comandos marcados com `[módulo]` pertencem a um módulo opcional. Quando o módulo está
+Comandos marcados com `[módulo]` pertencem a um módulo (checkpoints, sessions e stats vêm ligados; spawn e websearch são opt-in). Quando o módulo está
 desligado eles somem do `--help` e imprimem um aviso "enable with `ALCATRAZ_MOD_…=on`" em
 vez de rodar. Veja [Módulos](../../README.pt-BR.md#o-core-e-os-módulos-ao-redor-dele).
 

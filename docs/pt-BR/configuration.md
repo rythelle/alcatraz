@@ -84,7 +84,7 @@ Independentemente dos módulos, toda sessão de IA começa com um bloco curto
 de "diga o porquê e o que foi rejeitado" em decisões não triviais (sempre), mais a regra de
 memória do Mega Brain quando esse módulo está ligado.
 
-## Configuração (`.env`)
+## O arquivo `.env`
 
 Copie o `.env.example` para `.env` e ajuste. O Docker Compose lê o `.env` automaticamente na inicialização.
 

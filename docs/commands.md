@@ -75,11 +75,14 @@ alcatraz checkpoints              # [module] List workspace checkpoints
 alcatraz rollback [N|HASH]        # [module] Restore workspace files to a checkpoint
 alcatraz resources                # Live Docker resource stats
 alcatraz guard ...                # Manage Guard rules (add/list/mode/test/status/audit/allow/mocks)
+alcatraz build                    # Build the images locally (after editing squid.d/ or the Dockerfiles)
+alcatraz version                  # Print the CLI version
+alcatraz completion SHELL         # Shell completion script (bash, zsh, fish, powershell)
 alcatraz test-guard               # Run Guard sanitizer tests
 alcatraz test-security            # Run full security isolation test suite
 ```
 
-Commands marked `[module]` belong to an optional module. When the module is off they're
+Commands marked `[module]` belong to a module (checkpoints, sessions and stats are on by default; spawn and websearch are opt-in). When the module is off they're
 hidden from `--help` and print an "enable with `ALCATRAZ_MOD_…=on`" notice instead of
 running. See [Modules](../README.md#the-core-and-the-modules-around-it).
 

@@ -56,7 +56,13 @@ Ligue e desligue módulos pela tela **Modules** da TUI, com `alcatraz modules sp
 
 ## Instalação
 
-Você precisa do Docker 20.10+ com o plugin Compose V2 (não o antigo `docker-compose` standalone). Depois:
+Você precisa do Docker 20.10+ com o plugin Compose V2 (não o antigo `docker-compose` standalone, que falha no Docker Engine 25+).
+
+- **Linux:** `sudo apt-get install -y docker.io docker-compose-plugin`, depois `sudo usermod -aG docker $USER && newgrp docker`.
+- **macOS:** `brew install docker docker-compose`, ou o Docker Desktop.
+- **Windows:** use WSL2 com Docker Desktop e rode tudo pelo shell do WSL.
+
+Depois:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rythelle/alcatraz/main/install.sh | bash

@@ -41,6 +41,18 @@ for f in ("README.md", "README.pt-BR.md"):
     n = len(open(os.path.join(root, f)).read().splitlines())
     check(f"{f} is at most 200 lines ({n})", n <= 200)
 
+def shape(path):
+    out, fence = [], False
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("```"): fence = not fence; out.append("```"); continue
+        m = None if fence else re.match(r"^(#{1,6})\s", line)
+        if m: out.append(m.group(1))
+    return out
+drift = [p for p in sorted(en & pt)
+         if shape(os.path.join(root, "docs", p)) != shape(os.path.join(root, "docs", "pt-BR", p))]
+if shape(os.path.join(root, "README.md")) != shape(os.path.join(root, "README.pt-BR.md")): drift.append("README")
+check("EN and pt-BR pages have the same heading and code-block layout", not drift, f"differ: {drift}")
+
 def slug(title):
     t = re.sub(r"`", "", title.strip().lower())
     t = unicodedata.normalize("NFC", t)
