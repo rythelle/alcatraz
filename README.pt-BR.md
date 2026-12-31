@@ -21,7 +21,7 @@ Dá para apontar o Alcatraz para um projeto de três formas: jogando o código e
 
 Tudo que o container manda para fora passa por dois proxies. Primeiro o **Guard**, um proxy MITM em Go que tira os segredos do payload antes de qualquer provedor de IA ver. E faz isso de forma reversível: o modelo só recebe um token opaco, e o valor real volta ao lugar no caminho de volta. Depois vem o **Lighthouse**, um proxy Squid que só deixa passar domínios de uma lista explícita.
 
-Esse trio (sandbox, Guard e Lighthouse) é o **core**, e está sempre ligado. Todo o resto é módulo que você liga ou desliga pelo `.env` ou pela TUI: uma rede de segurança de checkpoints, sessions e stats que já vem ativa, mais extras opt-in como a memória do [Mega Brain](docs/pt-BR/modules/mega-brain.md), a compressão de saída do [shakedown](docs/pt-BR/modules/shakedown.md), o [spawn](docs/pt-BR/modules/spawn.md), o [websearch](docs/pt-BR/modules/websearch.md) e o [roteamento de modelo](docs/pt-BR/modules/routing.md). Veja [O core e os módulos ao redor dele](#o-core-e-os-módulos-ao-redor-dele).
+Esse trio (sandbox, Guard e Lighthouse) é o **core**, e está sempre ligado. Todo o resto é módulo que você liga ou desliga pelo `.env` ou pela TUI: uma rede de segurança de checkpoints, sessions e stats que já vem ativa, mais extras opt-in como a memória do [Mega Brain](docs/pt-BR/modules/mega-brain.md), o [spawn](docs/pt-BR/modules/spawn.md) e o [websearch](docs/pt-BR/modules/websearch.md). Veja [O core e os módulos ao redor dele](#o-core-e-os-módulos-ao-redor-dele).
 
 ---
 
@@ -58,10 +58,8 @@ conversa), **stats** (relatório de tokens e custo).
 
 **Módulos opcionais: desligados por padrão, alternáveis.** Ligue quando quiser a
 capacidade: **[Mega Brain](docs/pt-BR/modules/mega-brain.md)** (memória por projeto),
-**[shakedown](docs/pt-BR/modules/shakedown.md)** (compressão da saída de comandos),
 **[spawn](docs/pt-BR/modules/spawn.md)** (sandboxes irmãs descartáveis),
-**[websearch](docs/pt-BR/modules/websearch.md)** (buscas na web feitas pelo host),
-**[routing](docs/pt-BR/modules/routing.md)** (tarefas triviais num modelo pequeno).
+**[websearch](docs/pt-BR/modules/websearch.md)** (buscas na web feitas pelo host).
 
 Alterne pela tela **Modules** da TUI, pelo comando `alcatraz modules` ou pelo bloco de
 módulos do `.env`. Os três editam a mesma fonte da verdade:
@@ -72,10 +70,8 @@ ALCATRAZ_MOD_CHECKPOINTS=on     # rede de segurança (padrão ligado)
 ALCATRAZ_MOD_SESSIONS=on        # rede de segurança (padrão ligado)
 ALCATRAZ_MOD_STATS=on           # rede de segurança (padrão ligado)
 ALCATRAZ_MOD_MEGABRAIN=off      # opt-in
-ALCATRAZ_MOD_SHAKEDOWN=off      # opt-in
 ALCATRAZ_MOD_SPAWN=off          # opt-in
 ALCATRAZ_MOD_WEBSEARCH=off      # opt-in
-ALCATRAZ_MOD_ROUTING=off        # opt-in
 ```
 
 Um `ALCATRAZ_MOD_*` definido no ambiente sobrescreve a linha do `.env`, o que ajuda em CI.
@@ -98,7 +94,7 @@ alcatraz modules spawn on       # liga um (escreve no .env; vale no próximo run
 - [Credenciais](#credenciais)
 - [Guard](#guard)
 - [Módulos](#o-core-e-os-módulos-ao-redor-dele)
-  - [Mega Brain](docs/pt-BR/modules/mega-brain.md) · [shakedown](docs/pt-BR/modules/shakedown.md) · [spawn](docs/pt-BR/modules/spawn.md) · [websearch](docs/pt-BR/modules/websearch.md) · [routing](docs/pt-BR/modules/routing.md)
+  - [Mega Brain](docs/pt-BR/modules/mega-brain.md) · [spawn](docs/pt-BR/modules/spawn.md) · [websearch](docs/pt-BR/modules/websearch.md)
 - [Comandos](#comandos)
 - [Configuração (.env)](#configuração-env)
 - [Atualizando](#atualizando)
@@ -547,11 +543,6 @@ Cada um tem uma página própria com a história completa:
   depender do `--resume` nativo da ferramenta. Caminho do vault: `AI_CONTEXT_PATH`. Ative
   com `ALCATRAZ_MOD_MEGABRAIN=on`.
 
-- **[shakedown](docs/pt-BR/modules/shakedown.md)** embrulha comandos barulhentos
-  (`shakedown npm test`) e guarda só o início, o fim e as linhas de erro e aviso, salvando
-  o log completo para consulta sob demanda. Builds e testes param de queimar a janela de
-  contexto do modelo. Ative com `ALCATRAZ_MOD_SHAKEDOWN=on`.
-
 - **[spawn](docs/pt-BR/modules/spawn.md)** joga a exploração barulhenta para uma sandbox
   irmã descartável (projeto somente leitura, mesmo egresso Guard e Lighthouse), roda uma
   tarefa de forma não interativa e devolve só a conclusão, mantendo a sessão principal
@@ -563,15 +554,10 @@ Cada um tem uma página própria com a história completa:
   exatamente um GET https. Toda query é validada, checada pelo Guard, aprovada por um
   humano e registrada. Ative com `ALCATRAZ_MOD_WEBSEARCH=on`.
 
-- **[routing](docs/pt-BR/modules/routing.md)** manda tarefas triviais (achar arquivo,
-  renomear, editar poucas linhas, rodar testes) para um modelo pequeno: um subagente `quick`
-  em Haiku no Claude, `codex exec -m <modelo pequeno>` no Codex. Os nomes de modelo ficam no
-  `.env`. Ative com `ALCATRAZ_MOD_ROUTING=on`.
-
 Independentemente dos módulos, toda sessão de IA começa com um bloco curto
 **`alcatraz-instructions`**: os valores de mock que o Guard deixa passar (sempre), uma regra
 de "diga o porquê e o que foi rejeitado" em decisões não triviais (sempre), mais a regra de
-roteamento e a de memória do Mega Brain quando esses módulos estão ligados.
+memória do Mega Brain quando esse módulo está ligado.
 
 ---
 
@@ -802,13 +788,8 @@ Copie o `.env.example` para `.env` e ajuste. O Docker Compose lê o `.env` autom
 | `ALCATRAZ_MOD_SESSIONS` | `on` | Módulo de rede de segurança: listar e retomar conversas de IA. |
 | `ALCATRAZ_MOD_STATS` | `on` | Módulo de rede de segurança: relatório de tokens e custo medido pelo Guard. |
 | `ALCATRAZ_MOD_MEGABRAIN` | `off` | Módulo opt-in: memória persistente por projeto. Veja [docs/pt-BR/modules/mega-brain.md](docs/pt-BR/modules/mega-brain.md). |
-| `ALCATRAZ_MOD_SHAKEDOWN` | `off` | Módulo opt-in: compressão da saída de comandos (antigo `slim`). Veja [docs/pt-BR/modules/shakedown.md](docs/pt-BR/modules/shakedown.md). |
 | `ALCATRAZ_MOD_SPAWN` | `off` | Módulo opt-in: sandboxes irmãs descartáveis. Veja [docs/pt-BR/modules/spawn.md](docs/pt-BR/modules/spawn.md). |
 | `ALCATRAZ_MOD_WEBSEARCH` | `off` | Módulo opt-in: buscas na web feitas pelo host. Veja [docs/pt-BR/modules/websearch.md](docs/pt-BR/modules/websearch.md). |
-| `ALCATRAZ_MOD_ROUTING` | `off` | Módulo opt-in: tarefas triviais num modelo pequeno. Veja [docs/pt-BR/modules/routing.md](docs/pt-BR/modules/routing.md). |
-| `ALCATRAZ_ROUTING_CLAUDE_SMALL` | `haiku` | routing: modelo do subagente `quick` do Claude. |
-| `ALCATRAZ_ROUTING_CODEX_SMALL` | (nenhum) | routing: modelo do `codex exec -m`. Vazio = o Codex faz as tarefas pequenas ele mesmo. |
-| `ALCATRAZ_ROUTING_OPENCODE_SMALL` | (nenhum) | routing: `provider/model` do agente `quick` do opencode. |
 | `ALCATRAZ_GIT_NAME` / `ALCATRAZ_GIT_EMAIL` | (nenhum) | Identidade git global dentro da sandbox. Vazio não mexe no git. |
 | `ALCATRAZ_GIT_TOKEN_GITHUB` | (nenhum) | Token do GitHub, entregue ao git por um credential helper a partir do ambiente (nunca gravado em disco). Também `GH_TOKEN`. |
 | `ALCATRAZ_GIT_TOKEN_GITLAB` | (nenhum) | Token do GitLab, mesmo mecanismo. Também `GITLAB_TOKEN`. Sua presença libera o `ALCATRAZ_GITLAB_HOST` no Lighthouse. |

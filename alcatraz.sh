@@ -129,7 +129,7 @@ module_off_notice() {
 # (and thus the container's shims/hooks) see the exact values we resolved.
 resolve_modules() {
     local key var
-    for key in checkpoints sessions stats megabrain shakedown spawn websearch routing; do
+    for key in checkpoints sessions stats megabrain spawn websearch; do
         var="ALCATRAZ_MOD_$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')"
         export "$var=$(module_state "$key")"
     done
@@ -149,12 +149,10 @@ ensure_module_block() {
         echo "ALCATRAZ_MOD_SESSIONS=on          # safety net (default on)"
         echo "ALCATRAZ_MOD_STATS=on             # safety net (default on)"
         echo "ALCATRAZ_MOD_MEGABRAIN=off        # opt-in"
-        echo "ALCATRAZ_MOD_SHAKEDOWN=off        # opt-in"
         echo "ALCATRAZ_MOD_SPAWN=off            # opt-in"
         echo "ALCATRAZ_MOD_WEBSEARCH=off        # opt-in"
-        echo "ALCATRAZ_MOD_ROUTING=off          # opt-in"
     } >> "$env_file"
-    log_info "Module toggles added to .env — Mega Brain, shakedown and spawn are now opt-in (ALCATRAZ_MOD_<NAME>=on to re-enable)."
+    log_info "Module toggles added to .env — Mega Brain, spawn and websearch are opt-in (ALCATRAZ_MOD_<NAME>=on to enable)."
 }
 
 # Resolve and export ALCATRAZ_WORKSPACE from an optional path.
@@ -1172,7 +1170,7 @@ ${YELLOW}Modules:${NC}
    Core (sandbox + Lighthouse + Guard) is always on. Everything else is a
    module toggled in the .env 'ALCATRAZ_MOD_*' block or the TUI Modules screen.
    Safety net (checkpoints, sessions, stats) is on by default; Mega Brain,
-   shakedown, spawn, websearch and routing are opt-in. Manage from the TUI or
+   spawn and websearch are opt-in. Manage from the TUI or
    './alcatraz modules'.
 
 ${YELLOW}Utilities:${NC}

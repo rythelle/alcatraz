@@ -415,6 +415,21 @@ assert_exit_nonzero "project named like the group dir refused" $?
 assert_exit_nonzero "group dir with a path refused" $?
 rm -f "$_ov"
 
+# --- Suite: removed modules (shakedown, routing) ---
+suite "modules: shakedown and routing were removed"
+printf 'X=1\n' > "$SCRIPT_DIR/.env"
+ensure_module_block >/dev/null 2>&1
+assert_file_contains "module block injected" "$SCRIPT_DIR/.env" "ALCATRAZ_MOD_SPAWN=off"
+assert_file_not_contains "block has no shakedown line" "$SCRIPT_DIR/.env" "SHAKEDOWN"
+assert_file_not_contains "block has no routing line" "$SCRIPT_DIR/.env" "ROUTING"
+rm -f "$SCRIPT_DIR/.env"
+_exported="$(unset ALCATRAZ_MOD_SHAKEDOWN ALCATRAZ_MOD_ROUTING; resolve_modules; env | grep -E '^ALCATRAZ_MOD_(SHAKEDOWN|ROUTING)=')"
+assert_eq "resolve_modules exports no removed module" "$_exported" ""
+case "$out_help" in
+    *shakedown*|*routing*) _fail "help names a removed module" ;;
+    *)                     _ok "help names no removed module" ;;
+esac
+
 # --- Result ---
 echo ""
 echo "========================================"
