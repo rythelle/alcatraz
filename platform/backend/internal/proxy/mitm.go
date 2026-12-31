@@ -158,6 +158,17 @@ func (p *MITMProxy) handleHTTPS(clientConn net.Conn, reader *bufio.Reader, conne
 			break
 		}
 
+		// Checked before the URL is rewritten: handleWebSocket forwards the
+		// handshake verbatim, which needs the request in origin-form.
+		// A protocol switch ends this connection's life as HTTP, so the
+		// keep-alive loop must not run again afterwards.
+		if isWebSocketUpgrade(req) {
+			if err := p.handleWebSocket(tlsConn, tlsReader, req, host); err != nil {
+				p.log.Error().Err(err).Str("host", host).Msg("WebSocket relay failed")
+			}
+			return
+		}
+
 		req.URL.Scheme = "https"
 		req.URL.Host = host
 		req.RequestURI = ""
