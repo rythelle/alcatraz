@@ -77,21 +77,6 @@ mega-brain search "migration"                                # grep project + gl
 
 ---
 
-## Verbose commands (keep output lean)
-
-Wrap commands that print a lot (test runners, builds, installs) with `slim` — it keeps
-the head, the tail and the error/warning lines, and saves the full log for recall:
-
-```bash
-slim npm test
-slim npm run build
-slim last            # full output of the previous slim run, when you need it
-```
-
-Don't use it for interactive commands (output is buffered, nothing streams).
-
----
-
 ## End-of-session handoff
 
 When the user says goodbye, asks to stop, or the work is wrapping up, persist a
@@ -138,5 +123,3 @@ mega-brain project       # detected project name
    `mega-brain search <term>` before assuming something isn't known.
 7. **Handoff before ending** - when the session is wrapping up, run
    `mega-brain handoff "..."` so the next session starts with full context.
-8. **Wrap verbose commands with `slim`** (tests, builds, installs) - `slim last`
-   replays the full output when the summary isn't enough.

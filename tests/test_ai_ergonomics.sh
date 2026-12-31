@@ -150,6 +150,7 @@ leftovers() {   # <extended regex> -> matching lines, if any
 }
 check "no routing leftovers" \
     '[ -z "$(leftovers "ALCATRAZ_MOD_ROUTING|ALCATRAZ_ROUTING_|/etc/alcatraz-routing|model routing|routing tiers")" ]'
+check "no shakedown/slim leftovers" '[ -z "$(leftovers "shakedown|\bslim\b")" ]'
 
 echo ""
 echo "Result: $pass passed, $fail failed"

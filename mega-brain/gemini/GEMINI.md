@@ -55,18 +55,6 @@ at the start of the next session):
 mega-brain handoff "what changed; decisions; next steps"
 ```
 
-## Verbose commands
-
-Wrap noisy commands (tests, builds, installs) with `slim` to keep their output
-out of the context window; `slim last` replays the full log:
-
-```bash
-slim npm test
-slim last
-```
-
-Not for interactive commands (output is buffered).
-
 ## Do NOT use Gemini's native memory
 
 Do not use the `save_memory` tool or `~/.gemini/GEMINI.md` to store memory (it is disabled).
@@ -95,7 +83,6 @@ Files live in `/home/alcatraz_runner/.ai-context/` (persisted on the host; synca
 | Finished a task | `mega-brain done "learnings"` |
 | Need past knowledge not in context | `mega-brain search "term"` |
 | Session wrapping up | `mega-brain handoff "summary; next steps"` |
-| Running a noisy command | `slim <command>` (full log: `slim last`) |
 
 ## Rules
 

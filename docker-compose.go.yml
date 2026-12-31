@@ -133,11 +133,6 @@ services:
       # generated override binds only each mounted project's folder (rw) and
       # _global (ro) over the empty, root-owned tmpfs below, so an agent in one
       # repo cannot read or rewrite another project's memory.
-      # shakedown - verbose-command output compressor (token efficiency).
-      # The module gate lives inside the script (ALCATRAZ_MOD_SHAKEDOWN). It is
-      # also mounted as 'slim' — the deprecated alias that prints a rename notice.
-      - ./tools/shakedown.sh:/home/alcatraz_runner/.local/bin/shakedown:ro
-      - ./tools/shakedown.sh:/home/alcatraz_runner/.local/bin/slim:ro
       # spawn - in-sandbox shim for the disposable-spawn bridge. It only writes a
       # request file (NO Docker in the sandbox); the host's `alcatraz spawn-watch`
       # services it. See spawn_watch.go for the trust model.
@@ -271,7 +266,6 @@ services:
       # self-disable. Defaults here match the module defaults so a bare
       # `docker compose up` still behaves sanely. See internal/modules.
       - ALCATRAZ_MOD_MEGABRAIN=${ALCATRAZ_MOD_MEGABRAIN:-off}
-      - ALCATRAZ_MOD_SHAKEDOWN=${ALCATRAZ_MOD_SHAKEDOWN:-off}
       - ALCATRAZ_MOD_SPAWN=${ALCATRAZ_MOD_SPAWN:-off}
       - ALCATRAZ_MOD_WEBSEARCH=${ALCATRAZ_MOD_WEBSEARCH:-off}
       # Git identity + repo tokens. Tokens stay in the environment only: the

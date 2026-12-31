@@ -51,12 +51,6 @@ of refusing.
 5. When the session is wrapping up: `mega-brain handoff "what changed; decisions; next steps"`
    (injected at the start of the next session).
 
-## Verbose commands
-
-Wrap noisy commands (tests, builds, installs) with `slim` to keep their output out
-of the context window — it prints head + tail + error lines; `slim last` replays
-the full log. Not for interactive commands (output is buffered).
-
 ## Helpers
 
 ```bash

@@ -47,12 +47,6 @@ is wrapping up, run `mega-brain handoff "what changed; decisions; next steps"`
 
 Do not rely on any internal model memory. All persistence goes to Mega Brain.
 
-## Verbose commands
-
-Wrap noisy commands (tests, builds, installs) with `slim` to keep their output out
-of the context window — it prints head + tail + error lines; `slim last` replays
-the full log. Not for interactive commands (output is buffered).
-
 ## Helpers
 
 ```bash
