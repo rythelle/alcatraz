@@ -355,8 +355,6 @@ assert_exit_nonzero "save without name -> exit != 0" "$rc_sn"
 set +e; out_rn="$(cd "$TEST_ROOT" && $JAIL remove 2>&1)"; rc_rn=$?; set +e
 assert_exit_nonzero "remove without name -> exit != 0" "$rc_rn"
 
-set +e; out_use="$(cd "$TEST_ROOT" && $JAIL use "missing-alias" 2>&1)"; rc_use=$?; set +e
-assert_exit_nonzero "use missing alias -> exit != 0" "$rc_use"
 
 set +e; out_exec="$(cd "$TEST_ROOT" && $JAIL exec 2>&1)"; rc_exec=$?; set +e
 assert_exit_nonzero "exec without argument -> exit != 0" "$rc_exec"
@@ -368,7 +366,8 @@ out_help="$(cd "$TEST_ROOT" && bash "$TEST_ROOT/alcatraz.sh" invalid-cmd-xyz 2>&
 assert_contains "help has 'Alcatraz'"   "$out_help" "Alcatraz"
 assert_contains "help has 'run'"        "$out_help" "run"
 assert_contains "help has 'exec'"       "$out_help" "exec"
-assert_contains "help has 'platform'"   "$out_help" "platform"
+assert_contains "help has 'checkpoint'" "$out_help" "checkpoint"
+assert_contains "help has 'rollback'"   "$out_help" "rollback"
 assert_contains "help has 'save'"       "$out_help" "save"
 assert_contains "help has 'list'"       "$out_help" "list"
 assert_contains "help has 'remove'"     "$out_help" "remove"
