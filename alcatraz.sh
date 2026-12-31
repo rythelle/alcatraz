@@ -598,9 +598,11 @@ check_resources() {
 collect_api_env_args() {
     local -n _arr=$1
     for key in ANTHROPIC_API_KEY GOOGLE_API_KEY OPENAI_API_KEY OPENCODE_API_KEY; do
-        local val="${!key:-}"
-        if [ -n "$val" ]; then
-            _arr+=(-e "$key=$val")
+        # "-e KEY" alone: docker reads the value from this process's
+        # environment, so the key never appears in argv (ps, /proc/*/cmdline).
+        if [ -n "${!key:-}" ]; then
+            export "${key?}"
+            _arr+=(-e "$key")
         fi
     done
 }
