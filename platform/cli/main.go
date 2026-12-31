@@ -15,6 +15,7 @@ import (
 	"github.com/alcatraz/alcatraz/cli/internal/docker"
 	"github.com/alcatraz/alcatraz/cli/internal/guard"
 	"github.com/alcatraz/alcatraz/cli/internal/modules"
+	"github.com/alcatraz/alcatraz/cli/internal/runtime"
 	"github.com/alcatraz/alcatraz/cli/internal/sessions"
 	"github.com/alcatraz/alcatraz/cli/internal/version"
 	"github.com/alcatraz/alcatraz/cli/internal/workspace"
@@ -39,8 +40,14 @@ func setupGlobals() {
 	if version.IsRelease() && os.Getenv("ALCATRAZ_VERSION") == "" {
 		os.Setenv("ALCATRAZ_VERSION", version.Version)
 	}
-	projectRoot = tui.ResolveProjectRoot()
 	var err error
+	projectRoot, err = runtimeRoot(tui.ResolveProjectRoot(), os.Args[1:], version.IsRelease(), func() (string, error) {
+		return runtime.Ensure(runtime.DefaultHome(), version.Version, runtime.BaseURL(version.Version))
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 	compose, err = docker.NewCompose(projectRoot)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -827,6 +834,23 @@ func testSecurityCmd() *cobra.Command {
 			return c.Run()
 		},
 	}
+}
+
+// runtimeRoot is the project root to use. A release binary that is not run
+// from a source checkout has no compose file around it: it unpacks (once) the
+// runtime archive of its own version and uses that. Commands that need no
+// project (version, help) never trigger the download.
+func runtimeRoot(found string, args []string, release bool, ensure func() (string, error)) (string, error) {
+	if _, err := os.Stat(filepath.Join(found, "docker-compose.go.yml")); err == nil || !release {
+		return found, nil
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "version", "help", "-h", "--help", "completion":
+			return found, nil
+		}
+	}
+	return ensure()
 }
 
 // inheritEnv is the environment a replaced process must get. exec.Command
