@@ -9,12 +9,18 @@
 # Only answers `get`; `store`/`erase` are ignored (nothing is ever persisted).
 [ "${1:-}" = "get" ] || exit 0
 
-host=""
+host="" protocol=""
 while IFS= read -r line && [ -n "$line" ]; do
     case "$line" in
         host=*) host="${line#host=}" ;;
+        protocol=*) protocol="${line#protocol=}" ;;
     esac
 done
+
+# Exact host over https only: the per-URL wiring already scopes it, but a
+# token must never go out over plain http or to a look-alike host even if
+# the helper ends up wired more broadly.
+[ "$protocol" = "https" ] || exit 0
 
 gitlab="${ALCATRAZ_GITLAB_HOST:-gitlab.com}"
 case "$host" in

@@ -55,6 +55,19 @@ check "credential fill returns the GitHub token" \
 check "credential fill returns the GitLab token for the configured host" \
     '[ "$(fill git.acme.io ALCATRAZ_GIT_TOKEN_GITLAB="$GL_TOK" ALCATRAZ_GITLAB_HOST=git.acme.io)" = "$GL_TOK" ]'
 check "other hosts get nothing" '[ -z "$(fill example.org ALCATRAZ_GIT_TOKEN_GITHUB="$GH_TOK")" ]'
+helper() {   # <protocol> <host> -> password line from the helper itself
+    printf 'protocol=%s\nhost=%s\n\n' "$1" "$2" \
+        | env -i ALCATRAZ_GIT_TOKEN_GITHUB="$GH_TOK" ALCATRAZ_GIT_TOKEN_GITLAB="$GL_TOK" \
+            ALCATRAZ_GITLAB_HOST=git.acme.io bash "$ROOT/docker-init/alcatraz-git-credential.sh" get \
+        | sed -n 's/^password=//p'
+}
+check "helper answers github.com over https" '[ "$(helper https github.com)" = "$GH_TOK" ]'
+check "helper ignores look-alike github.com.evil.io" '[ -z "$(helper https github.com.evil.io)" ]'
+check "helper ignores evil.example" '[ -z "$(helper https evil.example)" ]'
+check "helper ignores a host with a port" '[ -z "$(helper https github.com:8443)" ]'
+check "helper ignores plain http" '[ -z "$(helper http github.com)" ]'
+check "helper ignores look-alike git.acme.io.evil.io" '[ -z "$(helper https git.acme.io.evil.io)" ]'
+check "fill to github.com.evil.io gets nothing" '[ -z "$(fill github.com.evil.io ALCATRAZ_GIT_TOKEN_GITHUB="$GH_TOK")" ]'
 check "no token anywhere on disk (grep -r ghp_ ~)" '! grep -rq "ghp_\|glpat-" "$H"'
 
 # A repo's own identity still wins.
