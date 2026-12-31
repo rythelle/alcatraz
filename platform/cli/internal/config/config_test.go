@@ -80,3 +80,22 @@ func TestGetWorkspacePrecedence(t *testing.T) {
 		t.Fatalf("the state file must win over the environment, got %q", got)
 	}
 }
+
+// The state file is data. A path with spaces or $(…) is returned verbatim and
+// nothing runs.
+func TestStateFileIsParsedNeverExecuted(t *testing.T) {
+	t.Setenv("ALCATRAZ_WORKSPACE", "")
+	os.Unsetenv("ALCATRAZ_WORKSPACE")
+	root, pwn := t.TempDir(), filepath.Join(t.TempDir(), "PWNED")
+	s := NewState(root)
+	hostile := "/w/My Proj/a$(touch " + pwn + ")b`touch " + pwn + "`;touch " + pwn
+	if err := os.WriteFile(s.StateFile, []byte("ALCATRAZ_WORKSPACE="+hostile+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GetWorkspace(); got != hostile {
+		t.Errorf("GetWorkspace = %q, want the literal line", got)
+	}
+	if _, err := os.Stat(pwn); err == nil {
+		t.Fatal("the state file's contents were executed")
+	}
+}

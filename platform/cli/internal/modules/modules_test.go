@@ -191,3 +191,18 @@ func TestEnsureBlockOmitsRemovedModules(t *testing.T) {
 		}
 	}
 }
+
+// .env holds the user's keys. Created by the CLI, it is private to the user.
+func TestEnvFileIsCreatedPrivate(t *testing.T) {
+	dir := t.TempDir() // no .env yet
+	if err := SetInEnv(dir, "spawn", true); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(dir, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Errorf(".env mode = %v, want 0600", st.Mode().Perm())
+	}
+}

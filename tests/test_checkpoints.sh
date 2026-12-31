@@ -8,7 +8,8 @@
 # Checkpoints therefore live in a host-only shadow repo and must never execute
 # anything the project's .git asks for.
 #
-# Runs the CLI under test (alcatraz.sh, or the Go binary named by ALCATRAZ_BIN) from a throwaway copy with a fake `docker` on PATH and a
+# Runs the CLI under test (the Go binary named by ALCATRAZ_BIN, else built from
+# platform/cli) from a throwaway directory with a fake `docker` on PATH and a
 # throwaway HOME — no container is involved.
 
 set -uo pipefail
@@ -36,18 +37,15 @@ cat > "$T/bin/docker" <<'EOF'
 exit 0
 EOF
 chmod +x "$T/bin/docker"
-cp "$REPO/alcatraz.sh" "$T/alc/alcatraz.sh"
+# The CLI under test: the Go binary in ALCATRAZ_BIN, else one built here.
+ALCATRAZ_BIN="${ALCATRAZ_BIN:-$T/alcatraz-cli}"
+if [ ! -x "$ALCATRAZ_BIN" ]; then
+    (cd "$REPO/platform/cli" && go build -o "$ALCATRAZ_BIN" .) || { echo "cannot build the Go CLI"; exit 1; }
+fi
 : > "$T/alc/.env"
 : > "$T/alc/docker-compose.go.yml"   # marks $T/alc as a project root for the Go CLI
 
-# The CLI under test: the Go binary in ALCATRAZ_BIN, else the bash script.
-alcrun() {
-    if [ -n "${ALCATRAZ_BIN:-}" ]; then
-        ALCATRAZ_ROOT="$T/alc" "$ALCATRAZ_BIN" "$@"
-    else
-        bash "$T/alc/alcatraz.sh" "$@"
-    fi
-}
+alcrun() { ALCATRAZ_ROOT="$T/alc" "$ALCATRAZ_BIN" "$@"; }
 alc() {
     HOME="$T/home" PATH="$T/bin:$PATH" ALCATRAZ_WORKSPACE="$T/proj" alcrun "$@" >"$T/out" 2>&1
 }
