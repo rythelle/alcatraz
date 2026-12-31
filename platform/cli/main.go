@@ -103,8 +103,9 @@ func gateModuleAny(cmd *cobra.Command, keys ...string) *cobra.Command {
 func main() {
 	setupGlobals()
 	var rootCmd = &cobra.Command{
-		Use:   "alcatraz-cli",
-		Short: "Alcatraz - Isolated Sandbox for AI Tools",
+		SilenceErrors: true,
+		Use:           "alcatraz-cli",
+		Short:         "Alcatraz - Isolated Sandbox for AI Tools",
 		Long: `Alcatraz CLI - Interactive TUI and command-line interface
 for managing the Alcatraz isolated sandbox for AI tools.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -683,18 +684,47 @@ func sessionsCmd() *cobra.Command {
 }
 
 func checkpointCmd() *cobra.Command {
-	return shellPassthrough("checkpoint [message]",
-		"Snapshot the workspace to a host-only shadow repo (auto on run/exec)", "checkpoint", 1)
+	return &cobra.Command{
+		Use:          "checkpoint [message]",
+		Short:        "Snapshot the workspace to a host-only shadow repo (auto on run/exec)",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			msg := ""
+			if len(args) > 0 {
+				msg = args[0]
+			}
+			return checkpoint.WriteCreate(os.Stdout, checkpoint.ForProject(projectRoot), msg)
+		},
+	}
 }
 
 func checkpointsCmd() *cobra.Command {
-	return shellPassthrough("checkpoints",
-		"List workspace checkpoints (1 = most recent)", "checkpoints", 0)
+	return &cobra.Command{
+		Use:          "checkpoints",
+		Short:        "List workspace checkpoints (1 = most recent)",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return checkpoint.WriteList(os.Stdout, checkpoint.ForProject(projectRoot))
+		},
+	}
 }
 
 func rollbackCmd() *cobra.Command {
-	return shellPassthrough("rollback [N|HASH]",
-		"Restore workspace files to a checkpoint (default: latest)", "rollback", 1)
+	return &cobra.Command{
+		Use:          "rollback [N|HASH]",
+		Short:        "Restore workspace files to a checkpoint (default: latest)",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sel := ""
+			if len(args) > 0 {
+				sel = args[0]
+			}
+			return checkpoint.WriteRollback(os.Stdout, checkpoint.ForProject(projectRoot), sel)
+		},
+	}
 }
 
 func resourcesCmd() *cobra.Command {

@@ -21,9 +21,13 @@ func NewState(projectRoot string) *State {
 	}
 }
 
-// GetWorkspace returns the saved workspace path.
+// GetWorkspace returns the active workspace: the one saved in the state file,
+// else $ALCATRAZ_WORKSPACE, else <root>/project (the order alcatraz.sh used).
 func (s *State) GetWorkspace() string {
 	if ws, ok := s.SavedWorkspace(); ok {
+		return ws
+	}
+	if ws := os.Getenv("ALCATRAZ_WORKSPACE"); ws != "" {
 		return ws
 	}
 	return filepath.Join(s.ProjectRoot, "project")

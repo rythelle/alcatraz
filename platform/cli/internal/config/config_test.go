@@ -9,6 +9,8 @@ import (
 )
 
 func TestSavedWorkspaceHasNoDefault(t *testing.T) {
+	t.Setenv("ALCATRAZ_WORKSPACE", "")
+	os.Unsetenv("ALCATRAZ_WORKSPACE")
 	root := t.TempDir()
 	s := NewState(root)
 	if ws, ok := s.SavedWorkspace(); ok || ws != "" {
@@ -56,5 +58,25 @@ func TestCollectAPIEnvArgsSkipsUnsetAndEmpty(t *testing.T) {
 	t.Setenv("GOOGLE_API_KEY", "")
 	if got := CollectAPIEnvArgs(); len(got) != 0 {
 		t.Errorf("CollectAPIEnvArgs = %v, want none", got)
+	}
+}
+
+func TestGetWorkspacePrecedence(t *testing.T) {
+	t.Setenv("ALCATRAZ_WORKSPACE", "")
+	os.Unsetenv("ALCATRAZ_WORKSPACE")
+	root := t.TempDir()
+	s := NewState(root)
+	if got := s.GetWorkspace(); got != filepath.Join(root, "project") {
+		t.Fatalf("default = %q", got)
+	}
+	t.Setenv("ALCATRAZ_WORKSPACE", "/from/env")
+	if got := s.GetWorkspace(); got != "/from/env" {
+		t.Fatalf("env = %q", got)
+	}
+	if err := os.WriteFile(s.StateFile, []byte("ALCATRAZ_WORKSPACE=/from/state\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GetWorkspace(); got != "/from/state" {
+		t.Fatalf("the state file must win over the environment, got %q", got)
 	}
 }

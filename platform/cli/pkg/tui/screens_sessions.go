@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alcatraz/alcatraz/cli/internal/checkpoint"
 	"github.com/alcatraz/alcatraz/cli/internal/config"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -314,10 +315,7 @@ func (a *App) loadCheckpoints() tea.Cmd {
 	a.LoadingText = "Loading checkpoints..."
 	root := a.ProjectRoot
 	return func() tea.Msg {
-		cmd := exec.Command("bash", filepath.Join(root, "alcatraz.sh"), "checkpoints")
-		cmd.Dir = root
-		out, _ := cmd.CombinedOutput()
-		return CheckpointsLoadedMsg{Output: strings.TrimSpace(string(out))}
+		return CheckpointsLoadedMsg{Output: checkpointsText(checkpoint.ForProject(root))}
 	}
 }
 
@@ -350,21 +348,26 @@ func (a *App) doRollback(sel string) tea.Cmd {
 	a.LoadingText = "Rolling back workspace..."
 	root := a.ProjectRoot
 	return func() tea.Msg {
-		args := []string{filepath.Join(root, "alcatraz.sh"), "rollback"}
-		if sel != "" {
-			args = append(args, sel)
-		}
-		cmd := exec.Command("bash", args...)
-		cmd.Dir = root
-		out, _ := cmd.CombinedOutput()
-
-		list := exec.Command("bash", filepath.Join(root, "alcatraz.sh"), "checkpoints")
-		list.Dir = root
-		listOut, _ := list.CombinedOutput()
-
-		combined := strings.TrimSpace(string(out)) + "\n\n" + strings.TrimSpace(string(listOut))
-		return CheckpointsLoadedMsg{Output: combined}
+		st := checkpoint.ForProject(root)
+		return CheckpointsLoadedMsg{Output: rollbackText(st, sel) + "\n\n" + checkpointsText(st)}
 	}
+}
+
+// checkpointsText / rollbackText are what the Checkpoints screen shows.
+func checkpointsText(st checkpoint.Store) string {
+	var b strings.Builder
+	if err := checkpoint.WriteList(&b, st); err != nil {
+		fmt.Fprintf(&b, "[✗] %v\n", err)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func rollbackText(st checkpoint.Store, sel string) string {
+	var b strings.Builder
+	if err := checkpoint.WriteRollback(&b, st, sel); err != nil {
+		fmt.Fprintf(&b, "[✗] %v\n", err)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func (a *App) viewCheckpoints() string {
