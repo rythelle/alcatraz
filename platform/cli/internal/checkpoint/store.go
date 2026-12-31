@@ -60,7 +60,13 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 func (s Store) Dir() string {
 	sum := sha256.Sum256([]byte(s.Workspace))
 	name := unsafeName.ReplaceAllString(filepath.Base(s.Workspace), "_")
-	return filepath.Join(s.Home, name+"-"+hex.EncodeToString(sum[:])[:16]+".git")
+	// Absolute: git runs with -C <workspace>, so a relative GIT_DIR would be
+	// resolved inside the workspace, which the sandbox can write to.
+	home, err := filepath.Abs(s.Home)
+	if err != nil {
+		home = s.Home
+	}
+	return filepath.Join(home, name+"-"+hex.EncodeToString(sum[:])[:16]+".git")
 }
 
 // cleanEnv is the process environment without any GIT_* variable.
@@ -101,6 +107,9 @@ func (s Store) usable() error {
 	}
 	if _, err := os.Stat(filepath.Join(s.Workspace, ".git")); err != nil {
 		return &NotRepoError{Workspace: s.Workspace}
+	}
+	if within(s.Workspace, s.Home) {
+		return fmt.Errorf("the checkpoint store %s is inside the workspace %s: the sandbox could rewrite it", s.Home, s.Workspace)
 	}
 	if err := s.initShadow(); err != nil {
 		return fmt.Errorf("could not create the checkpoint store in %s: %w", s.Home, err)
@@ -342,3 +351,29 @@ func short(hash string) string {
 
 // Short is the 7-character form used in messages.
 func Short(hash string) string { return short(hash) }
+
+// within reports whether child is parent or lies under it, symlinks resolved
+// (a path that does not exist yet is resolved through its nearest parent).
+func within(parent, child string) bool {
+	p, c := resolve(parent), resolve(child)
+	rel, err := filepath.Rel(p, c)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func resolve(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	rest := ""
+	for {
+		if r, err := filepath.EvalSymlinks(path); err == nil {
+			return filepath.Join(r, rest)
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return filepath.Join(path, rest)
+		}
+		rest = filepath.Join(filepath.Base(path), rest)
+		path = parent
+	}
+}
