@@ -1,0 +1,8 @@
+# Lighthouse: the egress proxy (Squid) with the Alcatraz allowlist baked in.
+# Extra allowed domains: mount fragments into /etc/squid/alcatraz.d/*.conf.
+FROM ubuntu/squid:latest
+
+COPY squid.conf /etc/squid/squid.conf
+COPY squid.d/00-base.conf /etc/squid/base.d/00-base.conf
+# Empty fragment so the include glob always matches something.
+RUN mkdir -p /etc/squid/alcatraz.d && : > /etc/squid/alcatraz.d/00-empty.conf
