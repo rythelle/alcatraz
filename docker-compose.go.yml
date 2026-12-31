@@ -5,7 +5,12 @@ services:
   # watches everything leaving the island.
   lighthouse:
     container_name: alcatraz-lighthouse
-    image: ubuntu/squid:latest
+    image: ghcr.io/rythelle/alcatraz-lighthouse:${ALCATRAZ_VERSION:-latest}
+    # Fallback when that image cannot be pulled: build it from the repo
+    # (squid.conf and squid.d/00-base.conf are baked in).
+    build:
+      context: .
+      dockerfile: Dockerfile.lighthouse
     # The self-hosted GitLab host joins the allowlist ONLY while a GitLab token
     # is configured: the jail stays closed by default. Compose resolves the
     # condition here, so the token itself never reaches this container.
@@ -29,8 +34,6 @@ services:
              fi ;;
         esac
         exec entrypoint.sh -f /etc/squid/squid.conf -NYC
-    volumes:
-      - ./squid.conf:/etc/squid/squid.conf:ro
     # Squid is the ONLY service on egress-net — it is the single hole in the wall
     # to the real internet. The sandbox and backend cannot route out except
     # through here.
@@ -48,7 +51,7 @@ services:
   # (the obfuscator that controls what the tools inside are allowed to say).
   guard:
     container_name: alcatraz-guard
-    image: alcatraz-guard:latest
+    image: ghcr.io/rythelle/alcatraz-guard:${ALCATRAZ_VERSION:-latest}
     build:
       context: ./platform/backend
       dockerfile: Dockerfile
@@ -115,7 +118,7 @@ services:
   # Isolated container with the AI CLIs (Claude, Gemini, etc.)
   alcatraz:
     container_name: alcatraz
-    image: alcatraz:latest
+    image: ghcr.io/rythelle/alcatraz:${ALCATRAZ_VERSION:-latest}
     build:
       context: .
       dockerfile: Dockerfile.alcatraz

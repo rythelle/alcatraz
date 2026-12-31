@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/alcatraz/alcatraz/cli/internal/config"
+	"github.com/alcatraz/alcatraz/cli/internal/docker"
+	"github.com/alcatraz/alcatraz/cli/internal/version"
 	"github.com/alcatraz/alcatraz/cli/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -237,7 +239,7 @@ func runSpawnTask(agent, model, task, absPath, name, workdir string, maxSpawns i
 	// positional arg — no shell interpolation of the task string. The entrypoint
 	// is overridden to bash (the image bakes ENTRYPOINT ["/bin/bash"]); $0 is the
 	// literal "bash" placeholder, $@ is argv.
-	runArgs = append(runArgs, "alcatraz:latest",
+	runArgs = append(runArgs, docker.SandboxImage(version.Version),
 		"-c", `. ~/.nvm/nvm.sh 2>/dev/null; exec "$@"`, "bash")
 	runArgs = append(runArgs, argv...)
 

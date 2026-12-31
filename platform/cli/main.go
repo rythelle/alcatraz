@@ -34,6 +34,11 @@ var (
 // main(), not init(), so `go test` doesn't need docker compose and never
 // touches ~/.alcatraz or the checkout's .env.
 func setupGlobals() {
+	// Compose resolves ${ALCATRAZ_VERSION:-latest}: a release binary uses the
+	// images of its own version, a source build uses the local ones.
+	if version.IsRelease() && os.Getenv("ALCATRAZ_VERSION") == "" {
+		os.Setenv("ALCATRAZ_VERSION", version.Version)
+	}
 	projectRoot = tui.ResolveProjectRoot()
 	var err error
 	compose, err = docker.NewCompose(projectRoot)
@@ -325,14 +330,7 @@ func runCmd() *cobra.Command {
 				compose.Down(false).Run()
 			}
 
-			imageExists := exec.Command("docker", "image", "inspect", "alcatraz:latest").Run() == nil
-
-			var dcCmd *exec.Cmd
-			if rebuild || !imageExists {
-				dcCmd = compose.Up(false, true)
-			} else {
-				dcCmd = compose.Up(true, false)
-			}
+			dcCmd := compose.UpForRun(version.Version, rebuild, os.Stdout)
 			dcCmd.Stdout = os.Stdout
 			dcCmd.Stderr = os.Stderr
 			if err := dcCmd.Run(); err != nil {
@@ -490,13 +488,7 @@ func startWithWorkspace(absPath string) error {
 		compose.PauseAll().Run()
 		compose.Down(false).Run()
 	}
-	imageExists := exec.Command("docker", "image", "inspect", "alcatraz:latest").Run() == nil
-	var dcCmd *exec.Cmd
-	if !imageExists {
-		dcCmd = compose.Up(false, true)
-	} else {
-		dcCmd = compose.Up(true, false)
-	}
+	dcCmd := compose.UpForRun(version.Version, false, os.Stdout)
 	return dcCmd.Run()
 }
 

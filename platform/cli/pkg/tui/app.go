@@ -14,6 +14,7 @@ import (
 	"github.com/alcatraz/alcatraz/cli/internal/config"
 	"github.com/alcatraz/alcatraz/cli/internal/docker"
 	"github.com/alcatraz/alcatraz/cli/internal/modules"
+	"github.com/alcatraz/alcatraz/cli/internal/version"
 	"github.com/alcatraz/alcatraz/cli/internal/workspace"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -733,13 +734,7 @@ func (a *App) doRunStart(absPath string, restart bool) tea.Cmd {
 			}
 		}
 
-		imageExists := exec.Command("docker", "image", "inspect", "alcatraz:latest").Run() == nil
-		var cmd *exec.Cmd
-		if !imageExists {
-			cmd = a.Compose.Up(false, true)
-		} else {
-			cmd = a.Compose.Up(true, false)
-		}
+		cmd := a.Compose.UpForRun(version.Version, false, io.Discard)
 		return ContainersUpMsg{Cmd: cmd, Title: "▶  Starting Alcatraz...", OnSuccess: CmdDoneMsg{Err: nil}}
 	}
 }
@@ -845,13 +840,7 @@ func (a *App) startContainers(then func() tea.Cmd, restart bool) tea.Cmd {
 				return CmdDoneMsg{Err: fmt.Errorf("failed to stop containers:\n%s", strings.TrimSpace(string(out)))}
 			}
 		}
-		imageExists := exec.Command("docker", "image", "inspect", "alcatraz:latest").Run() == nil
-		var cmd *exec.Cmd
-		if !imageExists {
-			cmd = compose.Up(false, true)
-		} else {
-			cmd = compose.Up(true, false)
-		}
+		cmd := compose.UpForRun(version.Version, false, io.Discard)
 		return ContainersUpMsg{Cmd: cmd, Title: a.OutputTitle, OnSuccess: ContainersReadyMsg{}}
 	}
 }
