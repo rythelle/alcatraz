@@ -187,7 +187,7 @@ resolve_workspace() {
     export ALCATRAZ_WORKSPACE="$path"
     export ALCATRAZ_PROJECT_NAME="$(basename "$ALCATRAZ_WORKSPACE")"
     save_workspace
-    log_success "Project: $ALCATRAZ_WORKSPACE -> /workspace"
+    log_success "Project: $ALCATRAZ_WORKSPACE -> /workspace/projects/$ALCATRAZ_PROJECT_NAME"
 }
 
 save_workspace() {
@@ -815,7 +815,7 @@ do_run() {
     log_info "Reminder: run './test-security.sh' to validate isolation whenever you want."
 
     check_credentials
-    log_success "Alcatraz ready - project mounted at /workspace"
+    log_success "Alcatraz ready - project mounted at /workspace/projects/$(basename "$ALCATRAZ_WORKSPACE")"
     log_success "Lighthouse active - LLM requests pass through MITM sanitization"
     echo ""
     echo "  ./alcatraz.sh exec 'npm install'"
@@ -1050,10 +1050,15 @@ EOS
                 local container_id
                 container_id=$($DC $(dc_flags) ps -q alcatraz 2>/dev/null | head -1)
                 if [ -n "$container_id" ]; then
-                    local mounted
-                    mounted=$(docker inspect "$container_id" \
-                        --format '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)
-                    [ -n "$mounted" ] && log_info "Mounted project: $mounted -> /workspace"
+                    # Projects mount at /workspace/projects/<name>; nothing
+                    # is bound at /workspace itself.
+                    local src dst
+                    while IFS=$'\t' read -r dst src; do
+                        case "$dst" in
+                            /workspace/projects/?*) log_info "Mounted project: $src -> $dst" ;;
+                        esac
+                    done < <(docker inspect "$container_id" \
+                        --format '{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' 2>/dev/null || true)
                 fi
             fi
             ;;
